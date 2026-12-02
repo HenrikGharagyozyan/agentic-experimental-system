@@ -135,8 +135,21 @@ def test_experiment_replan_must_change_plan(sim_registry: YamlDeviceRegistry) ->
     from experimental_system.schemas import ExperimentPlan
 
     previous = ExperimentPlan.model_validate(_plan(10))
+    from experimental_system.schemas import ParameterSuggestion
+
+    suggestion = ParameterSuggestion(
+        device_id="procedures",
+        operation="run_ising_optimization",
+        parameter="n_iterations",
+        value=200,
+        reason="no plateau",
+    )
     feedback = make_report().model_copy(
-        update={"decision": Decision.REPLAN, "recommendations": ["more iterations"]}
+        update={
+            "decision": Decision.REPLAN,
+            "recommendations": ["more iterations"],
+            "parameter_suggestions": [suggestion],
+        }
     )
     llm = FakeLLM("experiment", [_plan(10), _plan(200)])
     inp = ExperimentInput(
@@ -149,6 +162,7 @@ def test_experiment_replan_must_change_plan(sim_registry: YamlDeviceRegistry) ->
     assert plan.steps[0].parameters["n_iterations"] == 200
     first_context = llm.calls[0][1].content
     assert "previous_plan" in first_context and "more iterations" in first_context
+    assert '"parameter_suggestions"' in first_context and '"no plateau"' in first_context
     assert "identical" in llm.calls[1][-1].content
 
 

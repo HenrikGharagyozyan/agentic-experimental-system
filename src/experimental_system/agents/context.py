@@ -75,6 +75,9 @@ def iteration_summaries(history: list[IterationRecord]) -> list[dict[str, Any]]:
             entry["decision"] = record.analysis.decision.value
             entry["analyst_rationale"] = record.analysis.rationale
             entry["recommendations"] = record.analysis.recommendations
+            entry["parameter_suggestions"] = [
+                s.model_dump(mode="json") for s in record.analysis.parameter_suggestions
+            ]
         out.append(entry)
     return out
 
