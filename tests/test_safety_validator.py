@@ -199,5 +199,6 @@ def test_noise_repeats_needs_at_least_five_frames(
     assert op is not None
     spec = op.parameter("noise_repeats")
     assert spec is not None and spec.minimum == 5 and spec.default == 8
+    assert "diagnostic only, does not average or improve the measurement" in spec.description
     assert check_value(spec, 4, None)[0].code == "out_of_range"
     assert check_value(spec, 5, None) == []
