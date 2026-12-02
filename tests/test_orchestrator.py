@@ -83,6 +83,11 @@ def test_ising_ground_state_replan_then_done(
     assert first.metrics is not None and not first.metrics.all_criteria_met
     assert second.metrics is not None and second.metrics.all_criteria_met
     assert second.metrics.values["energy_gap"] < 1e-9
+    assert [s.parameter for s in first.analysis.parameter_suggestions] == [
+        "n_iterations",
+        "n_replicas",
+    ]
+    assert first.metrics.values["snr"] > 10  # healthy signal: the algorithm was the issue
     # persistence
     run_dir = result.store.dir
     assert (run_dir / "state.json").is_file()
