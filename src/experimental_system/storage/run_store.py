@@ -90,10 +90,21 @@ class RunStore:
         with (self.dir / name).open("a", encoding="utf-8") as f:
             f.write(json.dumps(entry, ensure_ascii=False, default=str) + "\n")
 
+    def read_jsonl(self, name: str) -> list[dict[str, Any]]:
+        """All entries of a JSONL log in the run directory ([] if it does not exist)."""
+        return read_jsonl(self.dir / name)
+
     def write_text(self, name: str, text: str) -> Path:
         path = self.dir / name
         _atomic_write(path, text)
         return path
+
+
+def read_jsonl(path: Path) -> list[dict[str, Any]]:
+    if not path.is_file():
+        return []
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return [json.loads(line) for line in lines if line.strip()]
 
 
 def _atomic_write(path: Path, text: str) -> None:

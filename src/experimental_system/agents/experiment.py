@@ -58,6 +58,7 @@ def run_experiment(
             "decision": inp.analyst_feedback.decision.value,
             "rationale": inp.analyst_feedback.rationale,
             "recommendations": inp.analyst_feedback.recommendations,
+            "parameter_suggestions": inp.analyst_feedback.parameter_suggestions,
         }
     if inp.history:
         payload["history"] = inp.history

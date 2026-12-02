@@ -92,6 +92,14 @@ class Settings(BaseSettings):
             return None
         return value
 
+    def with_model(self, model: str) -> "Settings":
+        """Copy in which ``model`` is used by every agent (one-off override, e.g. --model)."""
+        if not model.strip():
+            raise ConfigError("model override must not be empty")
+        update: dict[str, str | None] = {"default_model": model.strip()}
+        update.update({f"{agent}_model": None for agent in AGENT_NAMES})
+        return self.model_copy(update=update)
+
     def model_for(self, agent: AgentName) -> str:
         """Model of one agent: its own setting, else DEFAULT_MODEL."""
         model = getattr(self, f"{agent}_model") or self.default_model

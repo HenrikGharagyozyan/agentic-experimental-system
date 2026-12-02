@@ -1,6 +1,11 @@
 """Final report (Markdown, in Russian), rendered deterministically from the state."""
 
+from collections.abc import Mapping, Sequence
+from typing import Any
+
 from experimental_system.schemas.state import ExperimentState, ExperimentStatus, IterationRecord
+
+LLMCall = Mapping[str, Any]  # one line of llm_calls.jsonl
 
 _STATUS_RU = {
     ExperimentStatus.RUNNING: "выполняется",
@@ -66,7 +71,29 @@ def _iteration(record: IterationRecord) -> list[str]:
     return lines
 
 
-def render_report(state: ExperimentState) -> str:
+def llm_call_lines(calls: Sequence[LLMCall]) -> list[str]:
+    """Markdown table: every LLM call with agent, model, duration, attempts, tokens, result."""
+    if not calls:
+        return []
+    lines = [
+        "| # | Агент | Модель | Время, с | Попытки | Токены (in/out) | Итог |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for i, c in enumerate(calls, 1):
+        tokens = f"{c.get('prompt_tokens', '—')}/{c.get('completion_tokens', '—')}"
+        result = "ok" if c.get("ok") else f"ошибка: {str(c.get('error', ''))[:80]}"
+        seconds = float(c.get("duration_s", 0.0))
+        lines.append(
+            f"| {i} | {c.get('agent', '?')} | `{c.get('model', '?')}` | {seconds:.1f} | "
+            f"{c.get('attempts', '—')} | {tokens} | {result} |"
+        )
+    total = sum(float(c.get("duration_s", 0.0)) for c in calls)
+    models = sorted({str(c.get("model", "?")) for c in calls})
+    lines += ["", f"Всего: {len(calls)} вызовов, {total:.1f} с; модели: {', '.join(models)}."]
+    return lines
+
+
+def render_report(state: ExperimentState, llm_calls: Sequence[LLMCall] = ()) -> str:
     lines = [
         f"# Отчёт об эксперименте `{state.experiment_id}`",
         "",
@@ -116,6 +143,8 @@ def render_report(state: ExperimentState) -> str:
             row = [_fmt(r.metrics.values.get(name)) if r.metrics else "—" for r in state.history]
             lines.append(f"| `{name}` | " + " | ".join(row) + " |")
         lines.append("")
+    if llm_calls:
+        lines += ["## Вызовы LLM", "", *llm_call_lines(llm_calls), ""]
     lines += ["## Итог", "", _STATUS_RU[state.status] + "."]
     for err in state.errors:
         lines.append(f"- {err}")

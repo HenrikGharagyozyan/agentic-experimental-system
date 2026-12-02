@@ -91,7 +91,10 @@ llm:
       recommendations:
         - "Increase n_iterations to at least 10N (e.g. 200 for N = 16)."
         - "Run several replicas (e.g. 4) to avoid a single unlucky start."
-      referenced_metrics: [energy_gap, plateau_fraction]
+      referenced_metrics: [energy_gap, plateau_fraction, snr]
+      parameter_suggestions:
+        - {device_id: procedures, operation: run_ising_optimization, parameter: n_iterations, value: 200, unit: null, reason: "no plateau after 10 iterations; ~10N needed"}
+        - {device_id: procedures, operation: run_ising_optimization, parameter: n_replicas, value: 4, unit: null, reason: "independent random starts"}
     - decision: DONE
       rationale: "The energy gap is within the target and the best replica matches the exact ground state."
       referenced_metrics: [energy_gap, ground_state_overlap]

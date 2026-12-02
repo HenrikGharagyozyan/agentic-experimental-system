@@ -19,6 +19,7 @@ from experimental_system.schemas.execution import ExecutionResult, Measurement
 from experimental_system.schemas.task import SuccessCriterion
 from experimental_system.scientific_core import ising, metrics
 from experimental_system.scientific_core.catalog import METRICS
+from experimental_system.scientific_core.signal import signal_quality
 
 ArrayLoader = Callable[[str], npt.NDArray[Any]]
 
@@ -63,6 +64,15 @@ def compute_values(execution: ExecutionResult, load: ArrayLoader) -> dict[str, f
     saturation = [m.value for m in execution.measurements if m.name == "saturation_fraction"]
     if saturation:
         values["saturation_fraction"] = float(max(saturation))
+
+    qualities = [
+        signal_quality(load(_ref(step, "noise_frames")), load(_ref(step, "noise_modes")))
+        for step in steps.values()
+        if "noise_frames" in step and "noise_modes" in step
+    ]
+    if qualities:  # the worst procedure decides: one dim measurement spoils the iteration
+        values["signal_level"] = min(q.signal_level for q in qualities)
+        values["snr"] = min(q.snr for q in qualities)
 
     ising_runs = [s for s in steps.values() if "ising_replicas" in s]
     for step in steps.values():

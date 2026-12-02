@@ -32,6 +32,7 @@ uv run expsys run --scenario ising_ground_state       # слабый план �
 uv run expsys run --scenario tm_calibration_focusing  # GGS 2-1 (γ=4) + фокусировка
 uv run expsys run --scenario two_foci_coupling        # тонкая среда, overlap реплик
 uv run expsys run --scenario runner_out_of_range      # валидатор отклоняет 500 мВт
+uv run expsys run --scenario low_signal_diagnostics   # мало света → низкий snr → 10 мВт → успех
 uv run expsys show <experiment_id>                    # сводка прогона
 ```
 
@@ -60,11 +61,18 @@ cp .env.example .env   # заполнить OPENROUTER_API_KEY и DEFAULT_MODEL 
 uv run expsys run "Find the optical Ising ground state for N = 16 spins" --llm openrouter
 uv run expsys run --scenario two_foci_coupling --llm openrouter   # мир сценария, реальные агенты
 uv run expsys run --scenario tm_calibration_focusing --llm openrouter --approve
+uv run expsys run --scenario ising_ground_state --llm openrouter --model <другая/модель>
 ```
 
 `--scenario` с OpenRouter задаёт только «мир» симуляции (тип среды, seeds) и текст задачи;
 ответы агентов генерирует модель. `--approve` — подтверждение перед каждым `execute()`.
 Ограничители: `--max-iterations`, `EXPSYS_MAX_LLM_CALLS` (бюджет вызовов LLM на прогон).
+`--model` разово заменяет модель всех агентов (`.env` не меняется). Модель и время каждого
+вызова — в `final_report.md` и в `expsys show <id>`. Для моделей без `response_format`
+(например, бесплатные reasoning-модели) поставьте `EXPSYS_LLM_STRUCTURED_MODE=text` и
+увеличьте `EXPSYS_LLM_TIMEOUT_S`.
+
+Офлайн-тесты не читают `.env` и переменные провайдера; только `@pytest.mark.live`.
 
 ## Разработка
 

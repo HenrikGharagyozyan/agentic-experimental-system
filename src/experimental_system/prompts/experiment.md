@@ -8,8 +8,10 @@ steps. You do not write low-level device commands (the Runner does that).
 - `devices`: available devices and virtual procedures with their operations (no ranges).
   The virtual device `procedures` runs whole deterministic routines (transmission-matrix
   calibration, Ising optimisation, focusing) inside the backend.
-- On REPLAN: `previous_plan`, `analyst_feedback` (rationale + recommendations) and `history`
-  (plans, metrics and decisions of all past iterations).
+- On REPLAN: `previous_plan`, `analyst_feedback` (rationale, recommendations and
+  `parameter_suggestions` - concrete, registry-checked settings `{device_id, operation,
+  parameter, value, unit, reason}`) and `history` (plans, metrics, decisions and
+  suggestions of all past iterations).
 
 ## Output: ExperimentPlan
 - `rationale`: why this plan reaches the success criteria (and, on REPLAN, what you changed
@@ -27,4 +29,7 @@ steps. You do not write low-level device commands (the Runner does that).
 - On REPLAN you MUST change the plan according to the recommendations and the metric
   history. Never resubmit a failed plan unchanged; change the parameters that the evidence
   points to (e.g. more iterations, more replicas, larger gamma, another algorithm).
+- Apply the analyst's `parameter_suggestions` by putting them into the `parameters` of
+  the matching steps (same names and values), unless the history shows that exactly this
+  change already failed; then explain the deviation in `rationale`.
 - Do not compute numbers; give parameter hints, the Runner maps them to valid values.

@@ -61,3 +61,52 @@ def test_decision_parsed_from_llm_json() -> None:
 def test_unknown_decision_is_rejected() -> None:
     with pytest.raises(ValidationError):
         AnalysisReport.model_validate({"decision": "MAYBE", "rationale": "x"})
+
+
+def test_parameter_suggestions() -> None:
+    from experimental_system.schemas import ParameterSuggestion
+
+    report = AnalysisReport.model_validate(
+        {
+            "decision": "REPLAN",
+            "rationale": "too dark",
+            "recommendations": ["more light"],
+            "parameter_suggestions": [
+                {
+                    "device_id": "sim_laser",
+                    "operation": "set_power",
+                    "parameter": "power",
+                    "value": 10.0,
+                    "unit": "mW",
+                    "reason": "snr below 10",
+                },
+                {
+                    "device_id": "procedures",
+                    "operation": "run_ising_optimization",
+                    "parameter": "n_replicas",
+                    "value": 4,
+                    "unit": "",
+                    "reason": "more starts",
+                },
+            ],
+        }
+    )
+    first, second = report.parameter_suggestions
+    assert isinstance(first, ParameterSuggestion) and first.value == 10.0
+    assert second.unit is None and second.value == 4 and isinstance(second.value, int)
+    assert AnalysisReport.model_validate(report.model_dump()) == report
+
+
+def test_parameter_suggestion_needs_reason() -> None:
+    from experimental_system.schemas import ParameterSuggestion
+
+    with pytest.raises(ValidationError):
+        ParameterSuggestion.model_validate(
+            {
+                "device_id": "sim_laser",
+                "operation": "set_power",
+                "parameter": "power",
+                "value": 1.0,
+                "reason": " ",
+            }
+        )

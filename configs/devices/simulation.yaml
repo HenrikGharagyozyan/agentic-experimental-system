@@ -81,6 +81,7 @@ devices:
           - {name: gamma, kind: float, minimum: 1.0, maximum: 8.0, description: "number of probe masks / N"}
           - {name: max_iterations, kind: int, minimum: 10, maximum: 2000, required: false, default: 1000, description: "per GGS stage"}
           - {name: auto_exposure, kind: bool, required: false, default: true, description: "pre-scan to avoid camera saturation"}
+          - {name: noise_repeats, kind: int, minimum: 5, maximum: 64, required: false, default: 8, description: "repeated frames of one probe mask used ONLY to estimate signal and noise (snr, signal_level); diagnostic only, does not average or improve the measurement"}
           - {name: seed, kind: int, minimum: 0, maximum: 1000000, required: false, default: 0}
 
       - name: run_ising_optimization
@@ -94,10 +95,11 @@ devices:
           - {name: target_separation, kind: float, unit: px, minimum: 0.0, maximum: 16.0, required: false, default: 0.0, description: "distance between the two target modes, in SLM macro-pixels"}
           - {name: n_replicas, kind: int, minimum: 1, maximum: 20, required: false, default: 1, description: "independent runs from different random starts"}
           - {name: bias, kind: choice, choices: [none, calibrated_tm], required: false, default: none, description: "calibrated_tm: add the phase bias -Arg(sum of target rows of the calibrated T) so ground states are magnetized regions (Jacucci et al. 2022 / Delloye et al.); needs a calibration for the current medium setting"}
-          - {name: initial_batch_fraction, kind: float, minimum: 0.0, maximum: 0.5, required: false, default: 0.12, description: "batch_flip: initial fraction of spins flipped together"}
-          - {name: temperature_start, kind: float, minimum: 0.0001, maximum: 10.0, required: false, default: 0.5, description: "simulated_annealing, relative to mean intensity"}
-          - {name: temperature_end, kind: float, minimum: 0.0001, maximum: 10.0, required: false, default: 0.005}
+          - {name: initial_batch_fraction, kind: float, minimum: 0.0, maximum: 0.5, required: false, default: 0.12, applies_to: {algorithm: [batch_flip]}, description: "initial fraction of spins flipped together"}
+          - {name: temperature_start, kind: float, minimum: 0.0001, maximum: 10.0, required: false, default: 0.5, applies_to: {algorithm: [simulated_annealing]}, description: "relative to the starting target intensity"}
+          - {name: temperature_end, kind: float, minimum: 0.0001, maximum: 10.0, required: false, default: 0.005, applies_to: {algorithm: [simulated_annealing]}}
           - {name: auto_exposure, kind: bool, required: false, default: true, description: "halve exposure when the target saturates"}
+          - {name: noise_repeats, kind: int, minimum: 5, maximum: 64, required: false, default: 8, description: "repeated frames of the best spin configuration used ONLY to estimate signal and noise (snr, signal_level); diagnostic only, does not average or improve the measurement or the optimisation"}
           - {name: seed, kind: int, minimum: 0, maximum: 1000000, required: false, default: 0}
 
       - name: focus
@@ -107,4 +109,5 @@ devices:
           - {name: n_targets, kind: int, minimum: 1, maximum: 2, required: false, default: 1}
           - {name: target_separation, kind: float, unit: px, minimum: 0.0, maximum: 16.0, required: false, default: 0.0}
           - {name: n_reference_masks, kind: int, minimum: 10, maximum: 1000, required: false, default: 200, description: "random masks for the reference speckle intensity"}
+          - {name: noise_repeats, kind: int, minimum: 5, maximum: 64, required: false, default: 8, description: "repeated frames of the focus mask for the signal/noise estimate (snr, signal_level); diagnostic only, does not average or improve the measurement"}
           - {name: seed, kind: int, minimum: 0, maximum: 1000000, required: false, default: 0}

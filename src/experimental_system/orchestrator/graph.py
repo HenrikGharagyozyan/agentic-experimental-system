@@ -272,11 +272,13 @@ class Orchestrator:
         assert state.specification and state.plan and state.execution and state.metrics
         out = run_analyst(
             self.deps.llms["analyst"],
+            self.deps.registry,
             AnalystInput(
                 specification=state.specification,
                 plan=state.plan,
                 execution=state.execution,
                 metrics=state.metrics,
+                commands=state.commands,
                 history=self._history(state),
             ),
         )
@@ -306,7 +308,8 @@ class Orchestrator:
         return state.model_copy(update={"iteration": state.iteration + 1})
 
     def _finalize(self, state: ExperimentState) -> ExperimentState:
-        self.deps.store.write_text("final_report.md", render_report(state))
+        calls = self.deps.store.read_jsonl("llm_calls.jsonl")
+        self.deps.store.write_text("final_report.md", render_report(state, calls))
         return state
 
     # --- helpers ---------------------------------------------------------------------------

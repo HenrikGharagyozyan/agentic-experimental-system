@@ -1,0 +1,67 @@
+# Diagnostics demo: the first plan uses too little light (0.5 mW, 1 ms exposure). The
+# signal-quality metrics (snr ~ 4, signal_level ~ 0.02) show that the camera barely sees
+# the target, so the Analyst blames the illumination - not the optimiser - and suggests a
+# concrete laser power from the registry. With 10 mW the same optimisation succeeds.
+name: low_signal_diagnostics
+summary: "too little light -> low snr/signal_level -> Analyst suggests 10 mW -> success"
+task:
+  description: >-
+    Find the optical Ising ground state for N = 16 spins with one target camera mode
+    (energy gap to the exact minimum at most 1%), keeping the laser power low if possible.
+  task_type_hint: ising_ground_state
+max_iterations: 3
+world: {medium: utc, medium_seed: 4, noise_seed: 1, initial_slm_grid_side: 4}
+
+llm:
+  scientist:
+    - objective: "Reach the exact ground state of H = -I_target for N = 16 binary spins."
+      task_type: ising_ground_state
+      math_model:
+        description: "Optical Ising model; the camera intensity at the target mode is -H."
+        equations: ["H(sigma) = - sum_{m in S} I_m"]
+      parameters: {n_spins: 16, n_targets: 1}
+      success_criteria:
+        - {metric: energy_gap, op: "<=", target: 0.01}
+      assumptions: ["Intensity feedback needs a measurable signal above the camera noise."]
+      citations:
+        - {card_id: ising_energy_from_intensity}
+        - {card_id: ground_state_search, note: "feedback optimisation, ~10N iterations"}
+
+  experiment:
+    - rationale: "The task asks for low power: try 0.5 mW with a 400-iteration batch-flip search."
+      steps:
+        - {step_id: s1, action: prepare_light, description: "Low laser power, short exposure", devices: [sim_laser, sim_camera], parameters: {power: 0.5, exposure: 1.0}}
+        - {step_id: s2, action: optimize, description: "Batch-flip search, 4 replicas", devices: [procedures], parameters: {algorithm: batch_flip, n_iterations: 400, n_replicas: 4}, depends_on: [s1]}
+    - rationale: >-
+        The analyst found a weak signal (low snr and signal_level) and suggested 10 mW; the
+        optimisation settings stay the same so that only the illumination changes.
+      steps:
+        - {step_id: s1, action: prepare_light, description: "Laser power raised as suggested", devices: [sim_laser, sim_camera], parameters: {power: 10.0, exposure: 1.0}}
+        - {step_id: s2, action: optimize, description: "Same batch-flip search", devices: [procedures], parameters: {algorithm: batch_flip, n_iterations: 400, n_replicas: 4}, depends_on: [s1]}
+
+  runner:
+    - commands:
+        - {step_id: s1, device_id: sim_laser, operation: set_power, parameters: {power: {value: 0.5, unit: mW}}}
+        - {step_id: s1, device_id: sim_laser, operation: set_emission, parameters: {enabled: {value: true}}}
+        - {step_id: s1, device_id: sim_camera, operation: set_exposure, parameters: {exposure: {value: 1.0, unit: ms}}}
+        - {step_id: s2, device_id: procedures, operation: run_ising_optimization, parameters: {algorithm: {value: batch_flip}, n_iterations: {value: 400}, n_replicas: {value: 4}}}
+    - commands:
+        - {step_id: s1, device_id: sim_laser, operation: set_power, parameters: {power: {value: 10.0, unit: mW}}}
+        - {step_id: s1, device_id: sim_laser, operation: set_emission, parameters: {enabled: {value: true}}}
+        - {step_id: s1, device_id: sim_camera, operation: set_exposure, parameters: {exposure: {value: 1.0, unit: ms}}}
+        - {step_id: s2, device_id: procedures, operation: run_ising_optimization, parameters: {algorithm: {value: batch_flip}, n_iterations: {value: 400}, n_replicas: {value: 4}}}
+
+  analyst:
+    - decision: REPLAN
+      rationale: >-
+        The energy gap is far above 1%, but the signal-quality metrics show the cause: the
+        snr is below 10 and the signal_level is a few percent of the camera range, so the
+        feedback is dominated by noise. Changing the optimiser would not help; more light will.
+      anomalies: ["weak signal: snr below 10 and signal_level below 0.2"]
+      recommendations: ["Raise the laser power to 10 mW and keep the optimisation settings unchanged."]
+      referenced_metrics: [energy_gap, snr, signal_level]
+      parameter_suggestions:
+        - {device_id: sim_laser, operation: set_power, parameter: power, value: 10.0, unit: mW, reason: "snr below 10 and signal_level below 0.2"}
+    - decision: DONE
+      rationale: "With 10 mW the snr is healthy and the energy gap reaches the exact ground state."
+      referenced_metrics: [energy_gap, snr, signal_level]
