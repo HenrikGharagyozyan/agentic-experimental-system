@@ -308,7 +308,8 @@ class Orchestrator:
         return state.model_copy(update={"iteration": state.iteration + 1})
 
     def _finalize(self, state: ExperimentState) -> ExperimentState:
-        self.deps.store.write_text("final_report.md", render_report(state))
+        calls = self.deps.store.read_jsonl("llm_calls.jsonl")
+        self.deps.store.write_text("final_report.md", render_report(state, calls))
         return state
 
     # --- helpers ---------------------------------------------------------------------------

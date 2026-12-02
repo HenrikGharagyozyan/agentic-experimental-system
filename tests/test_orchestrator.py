@@ -116,6 +116,8 @@ def test_ising_ground_state_replan_then_done(
         "Итерация 1" in report and "ground_state_search" in report and "knowledge_pack.md" in report
     )
     assert "energy_gap" in report and "REPLAN" in report
+    assert "## Вызовы LLM" in report and "`fake/analyst`" in report
+    assert "Всего: 7 вызовов" in report
 
 
 def test_replan_context_contains_previous_plan_and_recommendations(

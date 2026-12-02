@@ -34,6 +34,7 @@ def test_run_and_show(isolated: Path) -> None:
     assert (run_dir / "final_report.md").is_file()
     shown = runner.invoke(app, ["show", run_dir.name])
     assert shown.exit_code == 0 and "DONE" in shown.output
+    assert "Вызовы LLM: 5" in shown.output and "fake/runner" in shown.output
     assert runner.invoke(app, ["show", "missing"]).exit_code == 1
 
 

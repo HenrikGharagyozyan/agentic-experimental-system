@@ -16,7 +16,7 @@ from experimental_system.scenarios import ScenarioError, list_scenarios, load_sc
 from experimental_system.schemas.devices import DeviceCommand
 from experimental_system.schemas.state import ExperimentState
 from experimental_system.schemas.task import TaskRequest
-from experimental_system.storage.run_store import RunStore, StorageError
+from experimental_system.storage.run_store import RunStore, StorageError, read_jsonl
 
 app = typer.Typer(
     help="Agentic Experimental System: autonomous experiments in simulation.",
@@ -168,6 +168,17 @@ def _print_summary(state: ExperimentState, run_dir: Path) -> None:
         typer.secho(f"  ошибка: {err}", fg=typer.colors.RED)
     for note in state.notes:
         typer.echo(f"  примечание: {note}")
+    calls = read_jsonl(run_dir / "llm_calls.jsonl")
+    if calls:
+        total = sum(float(c.get("duration_s", 0.0)) for c in calls)
+        typer.echo(f"Вызовы LLM: {len(calls)}, всего {total:.1f} с")
+        for c in calls:
+            status = "ok" if c.get("ok") else "ошибка"
+            seconds = float(c.get("duration_s", 0.0))
+            typer.echo(
+                f"  {c.get('agent', '?'):10s} {c.get('model', '?')}  {seconds:6.1f} с  "
+                f"попыток {c.get('attempts', '—')}  {status}"
+            )
     typer.echo(f"Каталог прогона: {run_dir}")
     report = run_dir / "final_report.md"
     if report.is_file():
