@@ -42,6 +42,12 @@ look at the signal-quality metrics (computed from repeated frames of the same ma
   power or a shorter exposure.
 - Only when the signal is healthy (snr >= 10, 0.2 <= signal_level, no saturation) attribute
   a failure to the optimisation / calibration settings.
+- Size the step physically. The camera signal is proportional to laser power x exposure.
+  With shot noise, SNR ~ sqrt(signal): to raise the SNR by a factor k, the signal must grow
+  by about k^2 (e.g. snr 5 -> 10 needs ~4x power x exposure; 5x more power only gives
+  ~sqrt(5) ~ 2.2x SNR). Propose power/exposure values that realise this factor, within the
+  registry ranges and without pushing signal_level above ~0.8 (saturation); if one
+  parameter is at its limit, raise the other.
 Mention these metrics in `referenced_metrics` when they drive your decision.
 
 ## Rules

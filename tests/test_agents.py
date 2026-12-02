@@ -65,6 +65,7 @@ def test_analyst_prompt_signal_diagnostics_use_catalog_names() -> None:
     prompt = load_prompt("analyst")
     for metric in ("snr", "signal_level", "saturation_fraction"):
         assert f"`{metric}`" in prompt and metric in METRICS
+    assert "SNR ~ sqrt(signal)" in prompt and "k^2" in prompt  # shot-noise step sizing
 
 
 def test_scientist_happy_path_pack_in_system_prompt_no_devices() -> None:
