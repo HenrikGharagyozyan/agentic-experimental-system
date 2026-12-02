@@ -69,3 +69,41 @@ def test_validation_result_rejected_with_violations() -> None:
 def test_violation_rejects_unknown_code() -> None:
     with pytest.raises(ValidationError):
         Violation.model_validate({"code": "looks_fine", "message": "x"})
+
+
+def _operation_with(applies_to: dict[str, list[str]], kind: str = "choice") -> dict[str, object]:
+    algorithm: dict[str, object] = {"name": "algorithm", "kind": kind}
+    if kind == "choice":
+        algorithm["choices"] = ["a", "b"]
+    return {
+        "name": "run",
+        "parameters": [
+            algorithm,
+            {"name": "temp", "kind": "float", "required": False, "applies_to": applies_to},
+        ],
+    }
+
+
+def test_applies_to_valid() -> None:
+    from experimental_system.schemas import OperationSpec
+
+    op = OperationSpec.model_validate(_operation_with({"algorithm": ["b"]}))
+    temp = op.parameter("temp")
+    assert temp is not None and temp.applies_to == {"algorithm": ["b"]}
+
+
+@pytest.mark.parametrize(
+    ("applies_to", "kind"),
+    [
+        ({"missing": ["a"]}, "choice"),  # unknown parameter
+        ({"temp": ["a"]}, "choice"),  # self reference
+        ({"algorithm": ["c"]}, "choice"),  # value not among choices
+        ({"algorithm": []}, "choice"),  # empty condition
+        ({"algorithm": ["a"]}, "int"),  # condition parameter is not a choice
+    ],
+)
+def test_applies_to_invalid(applies_to: dict[str, list[str]], kind: str) -> None:
+    from experimental_system.schemas import OperationSpec
+
+    with pytest.raises(ValidationError, match="applies_to"):
+        OperationSpec.model_validate(_operation_with(applies_to, kind))

@@ -24,6 +24,10 @@ class ParameterSpec(Contract):
     # Value the backend uses when an optional parameter is omitted. Checked against this
     # spec when the registry is loaded (devices.yaml_registry).
     default: ScalarValue | None = None
+    # Applicability: {other choice parameter of the same operation: [values]}. Empty = the
+    # parameter always applies. Example: temperature_start applies only when
+    # {"algorithm": ["simulated_annealing"]}. Checked by the Safety Validator.
+    applies_to: dict[Identifier, list[str]] = Field(default_factory=dict)
     description: str = ""
 
     @model_validator(mode="after")
@@ -53,6 +57,21 @@ class OperationSpec(Contract):
     @model_validator(mode="after")
     def _check_unique_parameters(self) -> Self:
         _require_unique([p.name for p in self.parameters], f"operation {self.name!r} parameter")
+        return self
+
+    @model_validator(mode="after")
+    def _check_applies_to(self) -> Self:
+        for spec in self.parameters:
+            for condition, values in spec.applies_to.items():
+                target = self.parameter(condition)
+                where = f"operation {self.name!r} parameter {spec.name!r}: applies_to"
+                if target is None or target.name == spec.name or target.kind != "choice":
+                    raise ValueError(f"{where} must reference another 'choice' parameter")
+                unknown = sorted(set(values) - set(target.choices or []))
+                if not values or unknown:
+                    raise ValueError(
+                        f"{where} {condition!r} has invalid values {unknown or values}"
+                    )
         return self
 
     def parameter(self, name: str) -> ParameterSpec | None:
