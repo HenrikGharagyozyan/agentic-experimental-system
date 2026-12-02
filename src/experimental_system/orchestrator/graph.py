@@ -272,11 +272,13 @@ class Orchestrator:
         assert state.specification and state.plan and state.execution and state.metrics
         out = run_analyst(
             self.deps.llms["analyst"],
+            self.deps.registry,
             AnalystInput(
                 specification=state.specification,
                 plan=state.plan,
                 execution=state.execution,
                 metrics=state.metrics,
+                commands=state.commands,
                 history=self._history(state),
             ),
         )

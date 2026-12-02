@@ -10,6 +10,9 @@ All numbers were computed by deterministic code; you only interpret them.
 - `metrics`: computed metric values, each criterion with observed value and pass/fail, and
   `all_criteria_met`.
 - `history`: previous iterations (plans, metrics, decisions).
+- `executed_commands`: the device commands that actually ran, with their parameter values.
+- `tunable_parameters`: every settable device/procedure parameter with kind, unit, range,
+  choices, default and `applies_to` - use it to make concrete suggestions.
 
 ## Output: AnalysisReport
 - `decision`:
@@ -23,6 +26,11 @@ All numbers were computed by deterministic code; you only interpret them.
 - `recommendations`: concrete changes for the next iteration (required for REPLAN/REMODEL).
 - `referenced_metrics`: names of the metrics you used - only names present in
   `metrics.values`.
+- `parameter_suggestions`: concrete settings for the next iteration, each
+  `{device_id, operation, parameter, value, unit, reason}`. Use only entries of
+  `tunable_parameters`: the exact unit (null if none), a value inside the range / among the
+  choices, and only parameters whose `applies_to` condition holds for the algorithm that
+  will run. Invalid suggestions are rejected by code. On REPLAN give at least one.
 
 ## Signal diagnostics - check these FIRST
 Poor measurements make every algorithm look bad. Before recommending algorithm changes,

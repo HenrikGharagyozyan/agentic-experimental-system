@@ -4,6 +4,7 @@ from typing import Any
 
 import pytest
 
+from conftest import SIM_REGISTRY_PATH
 from experimental_system.agents import (
     AgentError,
     AnalystInput,
@@ -23,6 +24,7 @@ from experimental_system.llm import FakeLLM
 from experimental_system.schemas import (
     CriterionResult,
     Decision,
+    DeviceCommand,
     KnowledgeCard,
     Metrics,
     SuccessCriterion,
@@ -36,6 +38,7 @@ PACK = build_knowledge_pack(
         KnowledgeCard(card_id="ggs", title="GGS", source="Huang", body="X_f = (P^+ E_f)^T"),
     ]
 )
+REGISTRY = YamlDeviceRegistry.from_file(SIM_REGISTRY_PATH)
 TASK = TaskRequest(description="Find the optical ising ground state")
 
 
@@ -193,13 +196,13 @@ def test_analyst_done_accepted_when_criteria_met() -> None:
     llm = FakeLLM(
         "analyst", [{"decision": "DONE", "rationale": "met", "referenced_metrics": ["objective"]}]
     )
-    out = run_analyst(llm, _analyst_input(True))
+    out = run_analyst(llm, REGISTRY, _analyst_input(True))
     assert out.report.decision is Decision.DONE and out.override_note is None
 
 
 def test_analyst_done_overridden_when_criteria_not_met() -> None:
     llm = FakeLLM("analyst", [{"decision": "DONE", "rationale": "looks fine"}])
-    out = run_analyst(llm, _analyst_input(False))
+    out = run_analyst(llm, REGISTRY, _analyst_input(False))
     assert out.report.decision is Decision.REPLAN
     assert out.override_note is not None
     assert any("objective <= 1.0 (observed: 3.0)" in r for r in out.report.recommendations)
@@ -213,5 +216,86 @@ def test_analyst_unknown_referenced_metric_is_retried() -> None:
             {"decision": "DONE", "rationale": "x", "referenced_metrics": ["objective"]},
         ],
     )
-    assert run_analyst(llm, _analyst_input(True)).report.referenced_metrics == ["objective"]
+    assert run_analyst(llm, REGISTRY, _analyst_input(True)).report.referenced_metrics == [
+        "objective"
+    ]
     assert "accuracy" in llm.calls[1][-1].content
+
+
+BATCH_FLIP_RUN = DeviceCommand.model_validate(
+    {
+        "step_id": "s1",
+        "device_id": "procedures",
+        "operation": "run_ising_optimization",
+        "parameters": {"algorithm": {"value": "batch_flip"}, "n_iterations": {"value": 100}},
+    }
+)
+
+
+def _suggest(parameter: str, value: Any, unit: str | None = None, **kw: str) -> dict[str, Any]:
+    return {
+        "device_id": kw.get("device_id", "procedures"),
+        "operation": kw.get("operation", "run_ising_optimization"),
+        "parameter": parameter,
+        "value": value,
+        "unit": unit,
+        "reason": "test",
+    }
+
+
+def _replan(*suggestions: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "decision": "REPLAN",
+        "rationale": "criteria not met",
+        "recommendations": ["change settings"],
+        "parameter_suggestions": list(suggestions),
+    }
+
+
+def test_analyst_gets_tunable_catalog_and_executed_commands() -> None:
+    llm = FakeLLM("analyst", [_replan(_suggest("n_replicas", 4))])
+    inp = _analyst_input(False)
+    inp = AnalystInput(**{**inp.__dict__, "commands": [BATCH_FLIP_RUN]})
+    out = run_analyst(llm, REGISTRY, inp)
+    assert out.report.parameter_suggestions[0].value == 4
+    context = llm.calls[0][1].content
+    assert '"tunable_parameters"' in context and '"applies_to"' in context
+    assert '"executed_commands"' in context and "batch_flip" in context
+
+
+@pytest.mark.parametrize(
+    ("bad", "message"),
+    [
+        (_suggest("n_replicas", 50), "outside the allowed range"),
+        (_suggest("power", 10.0, "W", device_id="sim_laser", operation="set_power"), "unit"),
+        (_suggest("temperature_start", 2.0), "applies only when algorithm"),
+        (_suggest("warp_factor", 9), "no such device/operation/parameter"),
+    ],
+)
+def test_invalid_suggestions_are_rejected_and_retried(bad: dict[str, Any], message: str) -> None:
+    good = _replan(_suggest("n_iterations", 400))
+    llm = FakeLLM("analyst", [_replan(bad), good])
+    inp = AnalystInput(**{**_analyst_input(False).__dict__, "commands": [BATCH_FLIP_RUN]})
+    out = run_analyst(llm, REGISTRY, inp)
+    assert out.report.parameter_suggestions[0].parameter == "n_iterations"
+    assert message in llm.calls[1][-1].content
+
+
+def test_suggested_algorithm_switch_makes_its_parameters_applicable() -> None:
+    switch = _replan(
+        _suggest("algorithm", "simulated_annealing"), _suggest("temperature_start", 2.0)
+    )
+    inp = AnalystInput(**{**_analyst_input(False).__dict__, "commands": [BATCH_FLIP_RUN]})
+    out = run_analyst(FakeLLM("analyst", [switch]), REGISTRY, inp)
+    assert len(out.report.parameter_suggestions) == 2
+
+
+def test_done_override_keeps_suggestions() -> None:
+    done = {
+        "decision": "DONE",
+        "rationale": "fine",
+        "parameter_suggestions": [_suggest("n_iterations", 400)],
+    }
+    out = run_analyst(FakeLLM("analyst", [done]), REGISTRY, _analyst_input(False))
+    assert out.report.decision is Decision.REPLAN
+    assert out.report.parameter_suggestions[0].value == 400

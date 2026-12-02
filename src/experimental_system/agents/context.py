@@ -1,8 +1,11 @@
 """Memory between iterations: compact summaries of past cycles for the agents."""
 
+from collections.abc import Sequence
 from typing import Any
 
+from experimental_system.devices.registry import DeviceRegistry
 from experimental_system.schemas.analysis import Metrics
+from experimental_system.schemas.devices import DeviceCommand
 from experimental_system.schemas.execution import ExecutionResult
 from experimental_system.schemas.plan import ExperimentPlan
 from experimental_system.schemas.state import IterationRecord
@@ -73,4 +76,42 @@ def iteration_summaries(history: list[IterationRecord]) -> list[dict[str, Any]]:
             entry["analyst_rationale"] = record.analysis.rationale
             entry["recommendations"] = record.analysis.recommendations
         out.append(entry)
+    return out
+
+
+def commands_summary(commands: Sequence[DeviceCommand]) -> list[dict[str, Any]]:
+    """The executed commands with their actual parameter values (what really ran)."""
+    return [
+        {
+            "step_id": c.step_id,
+            "device_id": c.device_id,
+            "operation": c.operation,
+            "parameters": {k: {"value": p.value, "unit": p.unit} for k, p in c.parameters.items()},
+        }
+        for c in commands
+    ]
+
+
+def tunable_parameters(registry: DeviceRegistry) -> list[dict[str, Any]]:
+    """Every settable parameter with unit, range, choices, default and applies_to."""
+    out = []
+    for device in registry.list_devices():
+        for op in device.operations:
+            for p in op.parameters:
+                entry: dict[str, Any] = {
+                    "device_id": device.device_id,
+                    "operation": op.name,
+                    "parameter": p.name,
+                    "kind": p.kind,
+                    "unit": p.unit,
+                }
+                if p.minimum is not None or p.maximum is not None:
+                    entry["range"] = [p.minimum, p.maximum]
+                if p.choices:
+                    entry["choices"] = p.choices
+                if p.default is not None:
+                    entry["default"] = p.default
+                if p.applies_to:
+                    entry["applies_to"] = p.applies_to
+                out.append(entry)
     return out
