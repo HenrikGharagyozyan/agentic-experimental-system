@@ -164,6 +164,7 @@ ViolationCode = Literal[
     "wrong_type",
     "wrong_unit",
     "out_of_range",
+    "not_applicable",
 ]
 
 

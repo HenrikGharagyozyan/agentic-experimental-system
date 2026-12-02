@@ -150,3 +150,33 @@ def test_blank_unit_means_no_unit(validator: SafetyValidator) -> None:
     command = _cmd("sim_slm", "configure", grid_side=(4, ""))
     assert command.parameters["grid_side"].unit is None
     assert validator.validate(command).accepted
+
+
+def _ising(**params: tuple[ScalarValue, str | None]) -> DeviceCommand:
+    return _cmd("procedures", "run_ising_optimization", n_iterations=(100, None), **params)
+
+
+def test_parameter_of_other_algorithm_is_not_applicable(validator: SafetyValidator) -> None:
+    result = validator.validate(
+        _ising(algorithm=("batch_flip", None), temperature_start=(2.0, None))
+    )
+    assert [v.code for v in result.violations] == ["not_applicable"]
+    assert "simulated_annealing" in result.violations[0].message
+
+
+def test_parameter_of_chosen_algorithm_is_accepted(validator: SafetyValidator) -> None:
+    sa = _ising(algorithm=("simulated_annealing", None), temperature_start=(2.0, None))
+    bf = _ising(algorithm=("batch_flip", None), initial_batch_fraction=(0.3, None))
+    assert validator.validate(sa).accepted and validator.validate(bf).accepted
+    wrong = _ising(algorithm=("simulated_annealing", None), initial_batch_fraction=(0.3, None))
+    assert [v.code for v in validator.validate(wrong).violations] == ["not_applicable"]
+
+
+def test_registry_declares_applicability(sim_registry: YamlDeviceRegistry) -> None:
+    device = sim_registry.get_device("procedures")
+    assert device is not None
+    op = device.operation("run_ising_optimization")
+    assert op is not None
+    temperature = op.parameter("temperature_start")
+    assert temperature is not None
+    assert temperature.applies_to == {"algorithm": ["simulated_annealing"]}

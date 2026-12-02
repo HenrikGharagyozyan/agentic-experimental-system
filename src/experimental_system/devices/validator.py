@@ -5,12 +5,13 @@ accepts it. Out-of-range values are rejected and reported, never clamped.
 """
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from experimental_system.devices.registry import DeviceRegistry
 from experimental_system.schemas.common import ScalarValue
 from experimental_system.schemas.devices import (
     DeviceCommand,
+    OperationSpec,
     ParameterSpec,
     ValidationResult,
     Violation,
@@ -66,6 +67,36 @@ def check_value(spec: ParameterSpec, value: ScalarValue, unit: str | None) -> li
     return []
 
 
+def check_applicability(
+    operation: OperationSpec, name: str, given: Mapping[str, ScalarValue]
+) -> Violation | None:
+    """``not_applicable`` if parameter ``name`` does not apply to the chosen settings.
+
+    ``given`` holds the explicitly set values of the operation; a condition parameter that
+    is not given falls back to its registry default (that is what the backend will use).
+    """
+    spec = operation.parameter(name)
+    if spec is None:
+        return None
+    for condition, allowed in spec.applies_to.items():
+        actual = given.get(condition)
+        if actual is None:
+            condition_spec = operation.parameter(condition)
+            actual = condition_spec.default if condition_spec else None
+        if actual is None:
+            continue  # the missing condition parameter is reported on its own
+        if actual not in allowed:
+            return Violation(
+                code="not_applicable",
+                parameter=name,
+                message=(
+                    f"{name} applies only when {condition} is one of {allowed}, "
+                    f"but {condition} is {actual!r}; remove {name} or change {condition}"
+                ),
+            )
+    return None
+
+
 class SafetyValidator:
     """Checks commands against a DeviceRegistry. Stateless apart from the registry."""
 
@@ -110,6 +141,11 @@ class SafetyValidator:
                     )
                 continue
             violations.extend(check_value(spec, given.value, given.unit))
+        values = {k: p.value for k, p in command.parameters.items()}
+        for name in command.parameters:
+            problem = check_applicability(operation, name, values)
+            if problem is not None:
+                violations.append(problem)
         return ValidationResult(command=command, violations=violations)
 
     def validate_batch(self, commands: Sequence[DeviceCommand]) -> list[ValidationResult]:
