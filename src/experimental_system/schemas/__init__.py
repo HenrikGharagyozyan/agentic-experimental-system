@@ -5,6 +5,7 @@ from experimental_system.schemas.analysis import (
     CriterionResult,
     Decision,
     Metrics,
+    ParameterSuggestion,
 )
 from experimental_system.schemas.common import (
     Contract,
@@ -73,6 +74,7 @@ __all__ = [
     "NonEmptyStr",
     "OperationSpec",
     "ParameterSpec",
+    "ParameterSuggestion",
     "PlanStep",
     "RegistryDocument",
     "ScalarValue",
