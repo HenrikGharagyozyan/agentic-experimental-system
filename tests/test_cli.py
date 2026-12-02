@@ -82,3 +82,21 @@ def test_knowledge_errors_are_clean(isolated: Path, monkeypatch: pytest.MonkeyPa
     monkeypatch.delenv("EXPSYS_KNOWLEDGE_PACK_MAX_CHARS")
     missing = runner.invoke(app, ["knowledge"])
     assert missing.exit_code == 1 and "not found" in missing.output
+
+
+def test_model_option_overrides_all_agents(monkeypatch: pytest.MonkeyPatch) -> None:
+    import experimental_system.cli as cli
+    from experimental_system.config import ConfigError, Settings
+
+    seen: dict[str, object] = {}
+
+    def fake_run_task(task: object, *, settings: object, **kwargs: object) -> object:
+        seen["settings"] = settings
+        raise ConfigError("stop here")  # do not run anything
+
+    monkeypatch.setattr(cli, "run_task", fake_run_task)
+    result = runner.invoke(app, ["run", "task", "--llm", "openrouter", "--model", "vendor/m"])
+    assert result.exit_code == 1 and "stop here" in result.output
+    settings = seen["settings"]
+    assert isinstance(settings, Settings)
+    assert settings.model_for("scientist") == settings.model_for("analyst") == "vendor/m"

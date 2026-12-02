@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
-from experimental_system.config import ConfigError, Settings
+from experimental_system.config import AGENT_NAMES, ConfigError, Settings
 from experimental_system.llm import (
     CallBudget,
     ChatMessage,
@@ -190,3 +190,12 @@ def test_empty_env_values_mean_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DEFAULT_MODEL", " ")
     settings = Settings(_env_file=None)
     assert settings.openrouter_api_key is None and settings.default_model is None
+
+
+def test_with_model_overrides_every_agent() -> None:
+    settings = Settings(_env_file=None, default_model="a/default", runner_model="a/runner")
+    override = settings.with_model(" b/once ")
+    assert {override.model_for(agent) for agent in AGENT_NAMES} == {"b/once"}
+    assert settings.model_for("runner") == "a/runner"  # original untouched
+    with pytest.raises(ConfigError):
+        settings.with_model(" ")

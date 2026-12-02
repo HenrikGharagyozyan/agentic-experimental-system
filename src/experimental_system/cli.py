@@ -84,12 +84,21 @@ def run(
         str | None, typer.Option(help="Scenario: simulated world (+ scripted answers for fake)")
     ] = None,
     max_iterations: Annotated[int | None, typer.Option(min=1, help="Iteration limit")] = None,
+    model: Annotated[
+        str | None,
+        typer.Option(help="Model id for ALL agents in this run (overrides DEFAULT_MODEL/*_MODEL)"),
+    ] = None,
     approve: Annotated[
         bool | None, typer.Option("--approve/--no-approve", help="Confirm before each execute")
     ] = None,
 ) -> None:
     """Run the autonomous experiment loop in simulation."""
     settings = _settings()
+    if model is not None:
+        try:
+            settings = settings.with_model(model)
+        except ConfigError as exc:
+            raise _fail(str(exc)) from exc
     sc = None
     if scenario is not None:
         try:
