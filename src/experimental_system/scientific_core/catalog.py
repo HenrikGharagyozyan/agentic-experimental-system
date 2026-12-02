@@ -90,6 +90,20 @@ METRICS: dict[str, MetricInfo] = {
     "n_measurements": MetricInfo(
         "Camera frames used in this iteration (experimental cost).", "any", "lower"
     ),
+    "signal_level": MetricInfo(
+        "Mean signal at the target modes (calibration: brightest 10% of modes) as a fraction "
+        "of the 8-bit camera range, 0..1; worst procedure of the iteration. Low values mean "
+        "too little light or exposure.",
+        "any procedure",
+        "higher",
+    ),
+    "snr": MetricInfo(
+        "Signal-to-noise ratio: mean signal / std of repeated frames of the same mask "
+        "(+ 8-bit quantization noise); worst procedure of the iteration. Below ~10 phase "
+        "retrieval and intensity-feedback optimisation degrade.",
+        "any procedure",
+        "higher",
+    ),
     "saturation_fraction": MetricInfo(
         "Worst fraction of saturated camera pixels/evaluations (8-bit ceiling).", "any", "lower"
     ),
