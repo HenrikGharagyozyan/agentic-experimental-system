@@ -4,7 +4,12 @@ import math
 
 import pytest
 
-from experimental_system.devices import SafetyValidator, YamlDeviceRegistry, all_accepted
+from experimental_system.devices import (
+    SafetyValidator,
+    YamlDeviceRegistry,
+    all_accepted,
+    check_value,
+)
 from experimental_system.schemas import CommandParam, DeviceCommand, ScalarValue
 
 
@@ -180,3 +185,19 @@ def test_registry_declares_applicability(sim_registry: YamlDeviceRegistry) -> No
     temperature = op.parameter("temperature_start")
     assert temperature is not None
     assert temperature.applies_to == {"algorithm": ["simulated_annealing"]}
+
+
+@pytest.mark.parametrize(
+    "operation", ["calibrate_transmission_matrix", "run_ising_optimization", "focus"]
+)
+def test_noise_repeats_needs_at_least_five_frames(
+    validator: SafetyValidator, sim_registry: YamlDeviceRegistry, operation: str
+) -> None:
+    device = sim_registry.get_device("procedures")
+    assert device is not None
+    op = device.operation(operation)
+    assert op is not None
+    spec = op.parameter("noise_repeats")
+    assert spec is not None and spec.minimum == 5 and spec.default == 8
+    assert check_value(spec, 4, None)[0].code == "out_of_range"
+    assert check_value(spec, 5, None) == []
