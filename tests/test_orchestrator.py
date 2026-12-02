@@ -67,6 +67,7 @@ def test_all_scenarios_load(settings: Settings) -> None:
         "tm_calibration_focusing",
         "two_foci_coupling",
         "runner_out_of_range",
+        "low_signal_diagnostics",
     } <= names
     with pytest.raises(ScenarioError, match="known"):
         load_scenario(settings.scenarios_dir, "nope")
@@ -237,3 +238,17 @@ def test_approval_rejected_aborts(settings: Settings, kb: KnowledgePack, tmp_pat
 def test_approval_granted_runs(settings: Settings, kb: KnowledgePack, tmp_path: Path) -> None:
     state = _run("runner_out_of_range", settings, kb, tmp_path, approver=lambda c: True).state
     assert state.status is ExperimentStatus.DONE
+
+
+def test_low_signal_is_diagnosed_and_fixed_by_more_light(
+    settings: Settings, kb: KnowledgePack, tmp_path: Path
+) -> None:
+    state = _run("low_signal_diagnostics", settings, kb, tmp_path).state
+    assert state.status is ExperimentStatus.DONE, state.errors
+    dim, bright = state.history
+    assert dim.metrics is not None and bright.metrics is not None and dim.analysis is not None
+    assert dim.metrics.values["snr"] < 10 and dim.metrics.values["signal_level"] < 0.2
+    assert dim.metrics.values["energy_gap"] > 0.01
+    [suggestion] = dim.analysis.parameter_suggestions
+    assert (suggestion.parameter, suggestion.value, suggestion.unit) == ("power", 10.0, "mW")
+    assert bright.metrics.values["snr"] > 10 and bright.metrics.values["energy_gap"] < 1e-9
