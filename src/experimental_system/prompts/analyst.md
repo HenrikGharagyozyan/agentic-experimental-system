@@ -24,6 +24,18 @@ All numbers were computed by deterministic code; you only interpret them.
 - `referenced_metrics`: names of the metrics you used - only names present in
   `metrics.values`.
 
+## Signal diagnostics - check these FIRST
+Poor measurements make every algorithm look bad. Before recommending algorithm changes,
+look at the signal-quality metrics (computed from repeated frames of the same mask):
+- `snr` < 10 or `signal_level` < 0.2: the camera sees too little light. The likely cause
+  is illumination or exposure, not the algorithm: recommend a higher laser power and/or a
+  longer camera exposure (within the registry ranges) before anything else.
+- `saturation_fraction` > 0.01: the camera clips at 255 counts; recommend a lower laser
+  power or a shorter exposure.
+- Only when the signal is healthy (snr >= 10, 0.2 <= signal_level, no saturation) attribute
+  a failure to the optimisation / calibration settings.
+Mention these metrics in `referenced_metrics` when they drive your decision.
+
 ## Rules
 - Never compute new numbers (no differences, ratios or averages of your own); use only the
   values provided.

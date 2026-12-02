@@ -56,6 +56,14 @@ def test_prompts_exist() -> None:
         assert "# Role" in load_prompt(name)
 
 
+def test_analyst_prompt_signal_diagnostics_use_catalog_names() -> None:
+    from experimental_system.scientific_core.catalog import METRICS
+
+    prompt = load_prompt("analyst")
+    for metric in ("snr", "signal_level", "saturation_fraction"):
+        assert f"`{metric}`" in prompt and metric in METRICS
+
+
 def test_scientist_happy_path_pack_in_system_prompt_no_devices() -> None:
     llm = FakeLLM("scientist", [_spec()])
     spec = run_scientist(llm, PACK, ScientistInput(task=TASK))
