@@ -40,6 +40,7 @@ from experimental_system.scientific_core.types import (
     ComplexArray,
     CountsArray,
     FloatArray,
+    IntArray,
     SpinArray,
 )
 from experimental_system.storage.run_store import ArrayStore
@@ -342,6 +343,12 @@ class SimulationBackend:
         self._calibration = _Calibration(
             tm=result.tm, grid_side=self.grid_side, ell=self.interaction_length
         )
+        repeats = self._measure(
+            np.repeat(probe_phases[:1], int(p["noise_repeats"]), axis=0), exposure
+        )
+        # Speckle has no target: judge the signal on the brightest 10% of modes (the grains
+        # that set the dynamic range), consistently with the auto-exposure pre-scan.
+        bright = np.argsort(repeats.mean(axis=0))[-max(1, repeats.shape[1] // 10) :]
         est_ref = self._store.save_array(f"{step}_tm_estimate", result.tm)
         true_ref = self._store.save_array(f"{step}_tm_reference", self.true_tm())
         d = "procedures"
@@ -355,7 +362,8 @@ class SimulationBackend:
                 self._m(step, d, "n_pixels", float(n)),
                 self._m(step, d, "exposure_used", exposure, unit="ms"),
                 self._m(step, d, "saturation_fraction", optics.saturation_fraction(frames)),
-                self._m(step, d, "n_frames", float(n_probes)),
+                *self._noise_measurements(step, repeats, bright),
+                self._m(step, d, "n_frames", float(n_probes + len(repeats))),
             ]
         )
 
@@ -398,17 +406,23 @@ class SimulationBackend:
             temperature_start=float(p["temperature_start"]),
             temperature_end=float(p["temperature_end"]),
         )
-        replicas, trajectories = [], []
+        replicas, trajectories, best_values = [], [], []
         for r in range(int(p["n_replicas"])):
             result = optimizer.run(
                 objective, n, int(p["n_iterations"]), np.random.default_rng([int(p["seed"]), r])
             )
             replicas.append(result.best_spins)
             trajectories.append(result.trajectory)
+            best_values.append(result.best_value)
         if max(float(t.max()) for t in trajectories) * state["exposure"] < _MIN_SIGNAL_COUNTS:
             raise ProcedureError(
                 "no optical signal on the camera (laser emission off or power/exposure too low)"
             )
+        best = replicas[int(np.argmax(best_values))]
+        repeats = self._measure(
+            np.repeat((optics.spins_to_phases(best) + bias)[None, :], int(p["noise_repeats"]), 0),
+            state["exposure"],
+        )
         d = "procedures"
         store = self._store
         out = [
@@ -455,6 +469,7 @@ class SimulationBackend:
             self._m(
                 step, d, "saturation_fraction", state["saturated"] / max(1, state["evaluations"])
             ),
+            *self._noise_measurements(step, repeats, targets),
             self._m(step, d, "n_frames", float(self.frames - start_frames)),
         ]
         ell = self.interaction_length
@@ -483,7 +498,7 @@ class SimulationBackend:
         else:
             mask = pr.focusing_phases(cal.tm, targets)
         start_frames = self.frames
-        focus_phases = np.repeat(mask[None, :], 5, axis=0)
+        focus_phases = np.repeat(mask[None, :], int(p["noise_repeats"]), axis=0)
         focus_exposure = self._auto_exposure(focus_phases[:1])
         focus_frames = self._measure(focus_phases, focus_exposure)
         self._require_signal(focus_frames)
@@ -519,11 +534,37 @@ class SimulationBackend:
                         optics.saturation_fraction(ref_frames),
                     ),
                 ),
+                *self._noise_measurements(step, focus_frames, targets),
                 self._m(step, d, "n_frames", float(self.frames - start_frames)),
             ]
         )
 
     # --- helpers -----------------------------------------------------------------------------
+
+    def _noise_measurements(
+        self, step: str, repeats: CountsArray, modes: Sequence[int] | IntArray
+    ) -> list[Measurement]:
+        """Raw data for the signal/noise estimate: K repeated frames of one mask + the modes
+        that carry the signal. The numbers themselves are computed by scientific_core."""
+        d = "procedures"
+        return [
+            self._m(
+                step,
+                d,
+                "noise_frames",
+                float(repeats.shape[0]),
+                data_ref=self._store.save_array(f"{step}_noise_frames", repeats),
+            ),
+            self._m(
+                step,
+                d,
+                "noise_modes",
+                float(len(modes)),
+                data_ref=self._store.save_array(
+                    f"{step}_noise_modes", np.asarray(modes, dtype=np.int64)
+                ),
+            ),
+        ]
 
     def _valid_calibration(self) -> _Calibration:
         cal = self._calibration

@@ -1,6 +1,7 @@
 """Simulation backend: devices, procedures, errors, defense in depth (small N)."""
 
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -105,7 +106,7 @@ def test_ising_weak_vs_strong(sim_registry: YamlDeviceRegistry, tmp_path: Path) 
     weak, strong = values
     assert weak["energy_gap"] > 0.1
     assert strong["energy_gap"] < 1e-9
-    assert strong["n_measurements"] == 4 * 201
+    assert strong["n_measurements"] == 4 * 201 + 8  # + noise_repeats frames of the best state
     assert "replica_overlap" in strong and "replica_overlap" not in weak
 
 
@@ -184,3 +185,29 @@ def test_two_foci_overlap_grows_with_coupling(
     values = compute_values(result, store.load_array)
     assert values["replica_overlap"] > 0.8
     assert values["replica_overlap_change"] > 0.2
+
+
+@pytest.mark.parametrize(
+    ("operation", "params", "expected_modes"),
+    [
+        ("run_ising_optimization", {"algorithm": "batch_flip", "n_iterations": 20}, 1),
+        ("calibrate_transmission_matrix", {"gamma": 2.0, "max_iterations": 20}, 6),
+    ],
+)
+def test_procedures_record_repeated_frames_for_noise(
+    sim_registry: YamlDeviceRegistry,
+    tmp_path: Path,
+    operation: str,
+    params: dict[str, Any],
+    expected_modes: int,
+) -> None:
+    backend, store = _backend(sim_registry, tmp_path)
+    result = backend.execute([*LASER_ON, cmd("procedures", operation, noise_repeats=5, **params)])
+    assert result.status is ExecutionStatus.SUCCESS, result.errors
+    by_name = {m.name: m for m in result.measurements}
+    frames_ref, modes_ref = by_name["noise_frames"].data_ref, by_name["noise_modes"].data_ref
+    assert frames_ref is not None and modes_ref is not None
+    frames = store.load_array(frames_ref)
+    assert frames.shape == (5, 64) and frames.dtype == np.uint8
+    assert len(store.load_array(modes_ref)) == expected_modes  # targets / brightest 10%
+    assert np.std(frames.astype(float), axis=0).max() > 0  # noise is visible across repeats
