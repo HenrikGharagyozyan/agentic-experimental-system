@@ -16,6 +16,10 @@ column, TM_PROTOCOL_NOTES.md section 3): E = T x + b. b = background_amplitude *
 per camera mode, fixed by medium_seed and independent of the generator. The amplitude is in
 units of the RMS scattered field (every mode of T x has mean intensity ~1).
 
+VIRTUAL TIME: the simulation never sleeps. The backend keeps a virtual clock
+(``clock_s``); every camera frame advances it by ``frame_period_s`` and waits (dwell)
+advance it directly, so hours of lab time run in milliseconds.
+
 Procedures run the fast inner loop here (thousands of SLM masks + camera frames) and
 return only scalars and data_refs. Metrics are computed later by
 ``scientific_core.evaluation``.
@@ -73,6 +77,10 @@ class SimulationWorld(Contract):
     ell_max: float = Field(default=3.0, gt=0)
     amplitude_for_ell_max: float = Field(default=10.0, gt=0)
     background_amplitude: float = Field(default=0.0, ge=0)
+    # Virtual seconds per camera frame. Default: the lab's TM acquisition, 0.03 s host pause
+    # after the SLM write + one 30 fps frame (data/lab .../effective_config.json; derived,
+    # unconfirmed).
+    frame_period_s: float = Field(default=0.065, gt=0)
     offline_devices: list[str] = Field(default_factory=list)
 
 
@@ -114,6 +122,7 @@ class SimulationBackend:
         self._mask: FloatArray | None = None
         self._calibration: _Calibration | None = None
         self.frames = 0
+        self.clock_s = 0.0  # virtual time, seconds since the backend was created
         exposure_spec = parameter_spec(registry, "sim_camera", "set_exposure", "exposure")
         self._exposure_min = (exposure_spec.minimum if exposure_spec else None) or 0.01
         self._exposure_max = (exposure_spec.maximum if exposure_spec else None) or 100.0
@@ -301,8 +310,15 @@ class SimulationBackend:
         light = optics.intensity(field)
         power = self.laser_power if self.laser_on else 0.0
         self.frames += shown.shape[0]
+        self.advance(shown.shape[0] * self._world.frame_period_s)
         self._mask = shown[-1]
         return self._camera.capture(light, power, exposure, self._noise_rng)
+
+    def advance(self, seconds: float) -> None:
+        """Let virtual time pass (frames, dwell). Never sleeps."""
+        if seconds < 0:
+            raise ValueError(f"time cannot go backwards ({seconds} s)")
+        self.clock_s += seconds
 
     def _rng_for(self, seed: int) -> np.random.Generator:
         return np.random.default_rng([seed, self.frames])

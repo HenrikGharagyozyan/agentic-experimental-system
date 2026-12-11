@@ -319,3 +319,20 @@ def test_lab_multistart_split_follows_registry_parameters(
     assert by_name["tm_train_masks"].value == 8 * 16
     assert by_name["calibration_probes"].value == 8 * 16 + 32 + 2 * 48
     assert by_name["n_frames"].value == 8 * 16 + 32 + 2 * 48 + 8
+
+
+def test_virtual_clock_advances_with_frames(
+    sim_registry: YamlDeviceRegistry, tmp_path: Path
+) -> None:
+    backend, _ = _backend(sim_registry, tmp_path, frame_period_s=0.5)
+    assert backend.clock_s == 0.0
+    backend.execute([*LASER_ON, cmd("sim_camera", "capture")])
+    assert backend.clock_s == pytest.approx(0.5)
+    backend.advance(3600.0)  # an hour of dwell, instantly
+    assert backend.clock_s == pytest.approx(3600.5)
+    with pytest.raises(ValueError):
+        backend.advance(-1.0)
+    frames_before = backend.frames
+    backend.execute([cmd("procedures", "calibrate_transmission_matrix", gamma=2.0)])
+    expected = (backend.frames - frames_before) * 0.5
+    assert backend.clock_s == pytest.approx(3600.5 + expected)
