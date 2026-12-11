@@ -289,6 +289,8 @@ def test_lab_multistart_calibration(sim_registry: YamlDeviceRegistry, tmp_path: 
     assert "calibration_converged_fraction" not in by_name  # GGS only
     values = compute_values(result, store.load_array)
     assert values["tm_correlation"] > 0.99
+    assert values["blind_r_mean"] > 0.95 and values["correlation_gate"] == 1.0
+    assert 0.0 < values["tm_local_power"] <= 1.0  # M == N: camera modes face the pixels
     assert values["enhancement"] > 1.5  # focus uses the lab estimate (ell_min: near-local medium)
     calibration_frames = 3 * masks + 8  # repeats per mask + noise_repeats
     assert values["n_measurements"] > calibration_frames

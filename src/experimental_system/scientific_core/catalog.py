@@ -69,12 +69,47 @@ METRICS: dict[str, MetricInfo] = {
         "higher",
     ),
     "calibration_iterations": MetricInfo(
-        "GGS iterations used (all stages).", "calibrate_transmission_matrix", "lower"
+        "Calibration iterations: GGS all stages; lab_multistart 240 x 4 starts (fixed).",
+        "calibrate_transmission_matrix",
+        "lower",
     ),
     "calibration_converged_fraction": MetricInfo(
         "Fraction of TM rows that met the GGS convergence tolerance.",
         "calibrate_transmission_matrix",
         "higher",
+    ),
+    "blind_r_mean": MetricInfo(
+        "Lab TM protocol: mean over camera modes of Pearson r between measured and "
+        "predicted intensity on masks never used for fitting; worst of the two blind sets "
+        "(codes 0-255 and 0-127).",
+        "calibrate_transmission_matrix (algorithm lab_multistart)",
+        "higher",
+    ),
+    "blind_r90_fraction": MetricInfo(
+        "Lab TM protocol: fraction of camera modes with blind r >= 0.9; worst of the two "
+        "blind sets.",
+        "calibrate_transmission_matrix (algorithm lab_multistart)",
+        "higher",
+    ),
+    "correlation_gate": MetricInfo(
+        "Lab TM protocol acceptance, 1 or 0: blind mean r >= 0.9 and at least 90% of modes "
+        "with r >= 0.9, on BOTH blind sets.",
+        "calibrate_transmission_matrix (algorithm lab_multistart)",
+        "higher",
+    ),
+    "joint_gate": MetricInfo(
+        "Lab TM protocol acceptance, 1 or 0: correlation gate plus no large-residual flags "
+        "(at least 90% of modes with r >= 0.9 AND no flagged blind sample), on BOTH blind "
+        "sets. Saturated or outlier frames make it fail even when r is high.",
+        "calibrate_transmission_matrix (algorithm lab_multistart)",
+        "higher",
+    ),
+    "tm_local_power": MetricInfo(
+        "Lab TM protocol locality D: mean over modes of the share of a mode's coupling "
+        "power that comes from its own control pixel, in [0, 1]; 1 = purely local "
+        "(weak scattering), 1/N = fully mixed. Only when camera modes = control pixels.",
+        "calibrate_transmission_matrix (algorithm lab_multistart)",
+        "-",
     ),
     "enhancement": MetricInfo(
         "Focusing enhancement eta = I_focus / <I>_random at the target mode(s).", "focus", "higher"
