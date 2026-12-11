@@ -28,3 +28,10 @@ Numbers (noiseless UTC simulations): at N = 400, gamma = 4 the enhancement reach
 and GGS 2 curves cross near gamma = 6. At gamma = 4, GGS 2-1 gives 98.0-98.9% for
 N = 64...1296 (Fig. 2c). GGS 1 at N = 1296: often trapped at gamma = 4; ~76% of runs near
 theory at gamma = 6 and 95% at gamma = 7 (Fig. 2d).
+
+Note (our simulation, not from the paper): the model E = P X^T has no coherent background.
+If the camera also sees a constant field b per mode (the lab models it, card
+lab_tm_protocol), GGS 2-1 at N = M = 16, gamma = 48 reaches blind r ~0.84 for |b| = 0.5
+and ~0.57 for |b| = 1 (x RMS of P X^T), versus > 0.99 for the lab fit with a b column;
+with b = 0 the two agree. Use calibration algorithm lab_multistart when a background may
+be present.

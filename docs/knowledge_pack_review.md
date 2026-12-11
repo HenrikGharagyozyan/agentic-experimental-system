@@ -5,7 +5,7 @@ LLM-агент Scientist получает в системном промпте �
 знаний (поиска по статьям нет). Агент цитирует карточки по `card_id`; числа он не
 считает — все расчёты делает детерминированный код (`scientific_core`).
 
-- Карточек: 15; размер: 37841 символов; sha256: `2c2915936227fd64849d2ebf8069fec266e99d8f139e3c93bdbacd3526bb615e`
+- Карточек: 15; размер: 38286 символов; sha256: `0addc30c9160c4b4ff235d1f81d258ea20cac4d32bf3878b76ffa8b1300687e2`
 - Источники: `data/knowledge/cards/*.md`. Первоисточники — три статьи в `data/papers/`
   (Delloye et al. 2023; Huang et al. 2021; Zhao & Chi 2020) и **неопубликованные
   материалы лаборатории** PhotonicsAI (ЕГУ): карточки с тегом `lab` и пометкой
@@ -27,31 +27,33 @@ LLM-агент Scientist получает в системном промпте �
    (`focusing_enhancement`); неприменимость `π/4` к бинарной 0/π модуляции.
 5. Прочтение DPR (Zhao & Chi, ур. 14): вторая маска — комплексное частное, не строго
    фазовая (`gerchberg_saxton`).
-6. Утверждение о ранге ≤ 2 матрицы J для одной моды (`ising_energy_from_intensity`).
+6. *Note (our simulation)* в `ggs_transmission_matrix`: модель Huang без когерентного
+   фона и наш вывод, что при фоне `b` GGS 2-1 деградирует (это наша симуляция, не статья).
+7. Утверждение о ранге ≤ 2 матрицы J для одной моды (`ising_energy_from_intensity`).
 
 **Лабораторные карточки (тег `lab`): что проверить физику или руководителю лаборатории**
 
-7. Определение локальности `D = mean_j(|T[j,j]|² / Σ_i |T[i,j]|²)` и его границы
+8. Определение локальности `D = mean_j(|T[j,j]|² / Σ_i |T[i,j]|²)` и его границы
    применимости; формулировку «согласуется с гистерезисом, но не отделено от дрейфа и
    отбора» (`lcc_voltage_locality`).
-8. Числа переходных процессов и стабильности, утверждение «OFF ≠ 0,1 Vpp» и исторический
+9. Числа переходных процессов и стабильности, утверждение «OFF ≠ 0,1 Vpp» и исторический
    reset; что времена выдержки — выбор протокола, а не проверенные значения
    (`lcc_settling_and_history`).
-9. Описание алгоритма fit по коду `paper_tm_review.fit` (фон `b`, 240 итераций, 4 старта,
-   выбор по validation MSE, два gate) и шесть пунктов *Discrepancy* против Huang
-   (`lab_tm_protocol`). Подробный разбор — `docs/lab/TM_PROTOCOL_NOTES.md`. Абзац
-   *Our checks* — **наши** результаты (воспроизведение fit лаборатории на её данных и
-   синтетика против GGS 2-1); проверить формулировку о том, что joint gate ловит
-   насыщение и выбросы, которые r не видит.
-10. Цепочка захвата, подбор экспозиции и регистрация по тегам; оговорка о радиусе
+10. Описание алгоритма fit по коду `paper_tm_review.fit` (фон `b`, 240 итераций,
+    4 старта, выбор по validation MSE, два gate) и шесть пунктов *Discrepancy* против
+    Huang (`lab_tm_protocol`). Подробный разбор — `docs/lab/TM_PROTOCOL_NOTES.md`. Абзац
+    *Our checks* — **наши** результаты (воспроизведение fit лаборатории на её данных и
+    синтетика против GGS 2-1); проверить формулировку о том, что joint gate ловит
+    насыщение и выбросы, которые r не видит.
+11. Цепочка захвата, подбор экспозиции и регистрация по тегам; оговорка о радиусе
     speckle 9–13 px против окна 3×3 (`lab_capture_and_registration`).
-11. Схема RC «по Rafayelyan 2020» — пересказ лаборатории: самой статьи у нас нет
+12. Схема RC «по Rafayelyan 2020» — пересказ лаборатории: самой статьи у нас нет
     (*Note*). Итоги циклов 1–13 и формулировка главной открытой проблемы
     (`optical_reservoir_computing`).
-12. **Наш вывод** (*Note, to be checked*): с фоном `b` энергия Изинга получает локальное
+13. **Наш вывод** (*Note, to be checked*): с фоном `b` энергия Изинга получает локальное
     поле `h_i = 2 Re Σ_m w_m conj(b_m) T_mi` и теряет симметрию `σ → −σ`
     (`lab_ising_plan`).
-13. Общее правило в шапке пакета: числа в лабораторных карточках — история прогонов, а
+14. Общее правило в шапке пакета: числа в лабораторных карточках — история прогонов, а
     не допустимые настройки приборов (факты об устройствах — только из Device Registry).
 
 Ниже, после разделителя, — дословный текст пакета.
@@ -191,6 +193,13 @@ Numbers (noiseless UTC simulations): at N = 400, gamma = 4 the enhancement reach
 and GGS 2 curves cross near gamma = 6. At gamma = 4, GGS 2-1 gives 98.0-98.9% for
 N = 64...1296 (Fig. 2c). GGS 1 at N = 1296: often trapped at gamma = 4; ~76% of runs near
 theory at gamma = 6 and 95% at gamma = 7 (Fig. 2d).
+
+Note (our simulation, not from the paper): the model E = P X^T has no coherent background.
+If the camera also sees a constant field b per mode (the lab models it, card
+lab_tm_protocol), GGS 2-1 at N = M = 16, gamma = 48 reaches blind r ~0.84 for |b| = 0.5
+and ~0.57 for |b| = 1 (x RMS of P X^T), versus > 0.99 for the lab fit with a b column;
+with b = 0 the two agree. Use calibration algorithm lab_multistart when a background may
+be present.
 
 ---
 
