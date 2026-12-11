@@ -33,3 +33,11 @@ runs/
 
 # Scientific papers (copyrighted PDFs) — kept locally, not committed
 data/papers/*.pdf
+
+# Unpublished lab materials (PhotonicsAI lab): read-only, never committed
+docs/lab/*.md
+data/lab/
+lab_reference/
+# Our own notes about the lab (own words, short facts with source paths) are committed
+!docs/lab/OPEN_QUESTIONS.md
+!docs/lab/TM_PROTOCOL_NOTES.md
