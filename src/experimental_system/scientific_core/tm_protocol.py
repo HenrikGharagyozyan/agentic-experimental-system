@@ -296,3 +296,33 @@ def blind_quality(
         correlation_gate=mean_r >= GATE_R and fraction_r90 >= GATE_FRACTION,
         joint_gate=mean_r >= GATE_R and fraction_good >= GATE_FRACTION,
     )
+
+
+# --- locality ------------------------------------------------------------------------------
+
+
+def coupling_power(coefficients: AnyComplex) -> npt.NDArray[np.float64]:
+    """Normalised coupling power (M, N) = [output (detector), control].
+
+    |T|^2 transposed to output x control and normalised to sum 1 over the controls of each
+    output; the background row b is excluded. Invariant to the per-output phase.
+    """
+    t = np.asarray(coefficients)[:-1]
+    power = np.abs(t.T).astype(np.float64) ** 2
+    return np.asarray(power / np.maximum(power.sum(axis=1, keepdims=True), 1e-12))
+
+
+def local_power(
+    power: npt.ArrayLike, own_control: npt.ArrayLike | None = None
+) -> npt.NDArray[np.float64]:
+    """(M,) share of each output's power that comes from its own control.
+
+    ``own_control[j]`` is the control facing output j; by default j itself (the lab's
+    "square" geometry: diag(power)). Its mean is the diagonal power fraction D (TMDP);
+    1/N means no locality, 1 means fully local.
+    """
+    p = np.asarray(power, dtype=np.float64)
+    own = np.arange(p.shape[0]) if own_control is None else np.asarray(own_control)
+    if own.shape != (p.shape[0],) or own.min() < 0 or own.max() >= p.shape[1]:
+        raise ValueError("own_control must give one valid control index per output")
+    return np.asarray(p[np.arange(p.shape[0]), own])

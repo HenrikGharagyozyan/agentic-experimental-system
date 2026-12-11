@@ -166,3 +166,28 @@ def test_blind_quality_gates() -> None:
 
     with pytest.raises(ValueError, match="same"):
         tp.blind_quality(measured, measured[:, :3], train)
+
+
+# --- locality ------------------------------------------------------------------------------
+
+
+def test_coupling_power_is_normalised_and_phase_invariant() -> None:
+    _, coefficients, _ = _synthetic(n=4, m=4)
+    power = tp.coupling_power(coefficients)
+    assert power.shape == (4, 4)
+    np.testing.assert_allclose(power.sum(axis=1), 1.0)
+    rotated = coefficients * np.exp(1j * np.array([0.3, 1.0, -2.0, 0.7]))[None, :]
+    np.testing.assert_allclose(tp.coupling_power(rotated), power)
+    b_only = coefficients.copy()
+    b_only[-1] *= 100  # the background row does not enter
+    np.testing.assert_allclose(tp.coupling_power(b_only), power)
+
+
+def test_local_power_diagonal_and_mapping() -> None:
+    uniform = np.full((4, 4), 0.25)
+    np.testing.assert_allclose(tp.local_power(uniform), 0.25)  # 1/N: no locality
+    local = np.eye(3)
+    np.testing.assert_allclose(tp.local_power(local), 1.0)
+    np.testing.assert_allclose(tp.local_power(local, [1, 2, 0]), 0.0)
+    with pytest.raises(ValueError, match="own_control"):
+        tp.local_power(local, [0, 1])
