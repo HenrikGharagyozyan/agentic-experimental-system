@@ -124,6 +124,27 @@ def test_scientist_unknown_card_and_metric_are_retried() -> None:
     assert "made_up" in feedback and "happiness" in feedback and "valid card ids" in feedback
 
 
+def test_scientist_new_task_type_needs_an_open_question() -> None:
+    new_type = _spec(task_type="speckle_memory_effect")
+    with_question = _spec(
+        task_type="speckle_memory_effect",
+        open_questions=["speckle_memory_effect is not in the catalog: no type covers it"],
+    )
+    llm = FakeLLM("scientist", [new_type, with_question])
+    spec = run_scientist(llm, PACK, ScientistInput(task=TASK), experiment_types=TYPES)
+    assert spec.task_type == "speckle_memory_effect"  # new types stay possible (data, not enum)
+    feedback = llm.calls[1][-1].content
+    assert "'speckle_memory_effect' is not in the experiment type catalog" in feedback
+    assert "ising_ground_state" in feedback and "tm_single_point" in feedback
+
+
+def test_scientist_catalog_types_need_no_open_question() -> None:
+    for type_id in ("ising_ground_state", "tm_single_point"):
+        llm = FakeLLM("scientist", [_spec(task_type=type_id)])
+        spec = run_scientist(llm, PACK, ScientistInput(task=TASK), experiment_types=TYPES)
+        assert spec.task_type == type_id and spec.open_questions == []
+
+
 def test_scientist_gives_up_without_citations() -> None:
     bad = _spec(citations=[])
     with pytest.raises(AgentError, match="scientist"):

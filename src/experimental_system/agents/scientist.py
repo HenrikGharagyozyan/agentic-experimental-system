@@ -81,6 +81,14 @@ def run_scientist(
                     f"success criterion uses unknown metric {criterion.metric!r}; "
                     f"use only: {sorted(METRICS)}"
                 )
+        if spec.task_type not in experiment_types.ids and not any(
+            spec.task_type in question for question in spec.open_questions
+        ):
+            problems.append(
+                f"task_type {spec.task_type!r} is not in the experiment type catalog; choose "
+                f"one of {sorted(experiment_types.ids)}, or keep the new type and add an "
+                f"open question that names {spec.task_type!r} and says why no catalog type fits"
+            )
         if (
             inp.analyst_feedback is not None
             and inp.previous_specification is not None
