@@ -44,4 +44,14 @@ spectral start instead; (3) a fixed iteration count, no X_f vs X_{f-2} stopping 
 N = 400; (5) accuracy = blind intensity prediction r (works on hardware) instead of
 enhancement or row correlation with a known T; (6) axes input x output (Huang: X is
 output x input). Note: phase tags in the lab only check registration; no interferometric
-(Popoff-type) measurement. Note: our simulation's GGS has no b column yet.
+(Popoff-type) measurement.
+
+Our checks (scientific_core.tm_protocol = calibration algorithm lab_multistart): on the
+12 Nov square points our fit with the lab's seed reproduces its blind r, predictions and
+local power to ~1e-6 and the same gate verdicts (also in complex64). Synthetic truth at lab
+sizes (N = M = 16, 768 train): T and b recovered up to each output's phase (row
+correlation > 0.9999). On the same data GGS 2-1 (no b) matches it when b = 0 but drops to
+blind r ~0.84 / ~0.57 for |b| = 0.5 / 1 x RMS of T x and fails both gates. With few
+averaged frames, shot-noise or clipped (255) samples raise residual flags: the joint gate
+fails while r stays ~0.99 - it is the gate that sees saturation and outliers. Lab
+questions #17/#18 on the fit are still open; the reference code is followed.

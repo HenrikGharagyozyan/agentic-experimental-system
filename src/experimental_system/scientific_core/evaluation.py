@@ -17,7 +17,7 @@ import numpy.typing as npt
 from experimental_system.schemas.analysis import CriterionResult, Metrics
 from experimental_system.schemas.execution import ExecutionResult, Measurement
 from experimental_system.schemas.task import SuccessCriterion
-from experimental_system.scientific_core import ising, metrics
+from experimental_system.scientific_core import ising, metrics, tm_protocol
 from experimental_system.scientific_core.catalog import METRICS
 from experimental_system.scientific_core.signal import signal_quality
 
@@ -78,6 +78,8 @@ def compute_values(execution: ExecutionResult, load: ArrayLoader) -> dict[str, f
     for step in steps.values():
         if "tm_estimate" in step:
             values.update(_calibration_values(step, load))
+        if "tm_coefficients" in step:
+            values.update(_lab_protocol_values(step, load))
         if "focus_intensity" in step:
             values.update(_focus_values(step))
     if ising_runs:
@@ -101,14 +103,48 @@ def _ref(step: dict[str, Measurement], name: str) -> str:
 
 
 def _calibration_values(step: dict[str, Measurement], load: ArrayLoader) -> dict[str, float]:
-    out = {
-        "calibration_iterations": step["calibration_iterations"].value,
-        "calibration_converged_fraction": step["calibration_converged_fraction"].value,
-    }
+    out = {"calibration_iterations": step["calibration_iterations"].value}
+    if "calibration_converged_fraction" in step:  # GGS only: the lab fit has no stopping rule
+        out["calibration_converged_fraction"] = step["calibration_converged_fraction"].value
     if "tm_reference" in step:
         estimate = load(_ref(step, "tm_estimate"))
         truth = load(_ref(step, "tm_reference"))
         out["tm_correlation"] = float(metrics.row_correlations(estimate, truth).mean())
+    return out
+
+
+def _lab_protocol_values(step: dict[str, Measurement], load: ArrayLoader) -> dict[str, float]:
+    """Blind-set quality of the lab TM protocol (docs/lab/TM_PROTOCOL_NOTES.md).
+
+    Worst of the two blind sets (full codes 0-255 and half codes 0-127): the r numbers
+    are the minimum over both, and a gate is 1 only if it passes on both.
+    """
+    codes = np.asarray(load(_ref(step, "tm_codes")), dtype=np.uint8)
+    observed = np.asarray(load(_ref(step, "tm_observed")), dtype=np.float64)
+    coefficients = load(_ref(step, "tm_coefficients"))  # (N + 1, M), lab axes
+    n_blind = int(step["tm_blind_masks"].value)
+    split = tm_protocol.SplitCounts(
+        train=int(step["tm_train_masks"].value),
+        validation=int(step["tm_validation_masks"].value),
+        blind_full=n_blind,
+        blind_half=n_blind,
+    ).slices()
+    prediction = tm_protocol.predict(tm_protocol.field(codes), coefficients)
+    train = observed[split["train"]]
+    quality = [
+        tm_protocol.blind_quality(observed[split[name]], prediction[split[name]], train)
+        for name in ("blind_full", "blind_half")
+    ]
+    out = {
+        "blind_r_mean": min(q.mean_r for q in quality),
+        "blind_r90_fraction": min(q.fraction_r90 for q in quality),
+        "correlation_gate": float(all(q.correlation_gate for q in quality)),
+        "joint_gate": float(all(q.joint_gate for q in quality)),
+    }
+    n_controls, n_outputs = coefficients.shape[0] - 1, coefficients.shape[1]
+    if n_controls == n_outputs:  # output m faces control m only when the grids coincide
+        power = tm_protocol.coupling_power(coefficients)
+        out["tm_local_power"] = float(tm_protocol.local_power(power).mean())
     return out
 
 
