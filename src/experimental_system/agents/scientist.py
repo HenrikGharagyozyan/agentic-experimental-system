@@ -1,6 +1,7 @@
 """Scientist agent: task + knowledge pack (in the system prompt) -> ScientificSpecification.
 
 Does not see devices. Must cite knowledge cards by id; criteria use catalog metrics only.
+Chooses ``task_type`` from the experiment type catalog (sent in the user payload).
 """
 
 from dataclasses import dataclass, field
@@ -10,6 +11,7 @@ from experimental_system.agents.common import ask_checked, load_prompt
 from experimental_system.knowledge.cards import KnowledgePack
 from experimental_system.llm.base import LLMClient
 from experimental_system.schemas.analysis import AnalysisReport
+from experimental_system.schemas.experiment_types import ExperimentTypeCatalog
 from experimental_system.schemas.task import ScientificSpecification, TaskRequest
 from experimental_system.scientific_core.catalog import METRICS
 
@@ -27,12 +29,29 @@ def scientist_system_prompt(pack: KnowledgePack) -> str:
     return f"{load_prompt('scientist').rstrip()}\n\n{pack.text}"
 
 
+# What the Scientist needs to choose a type; inputs/outputs/sources are for humans and the
+# planning agents, and the sources point to local files the LLM cannot read.
+_TYPE_FIELDS = {"type_id", "title", "goal", "status", "success_criteria", "lab_acceptance", "notes"}
+
+
+def experiment_types_payload(catalog: ExperimentTypeCatalog) -> list[dict[str, Any]]:
+    """Compact view of the experiment type catalog for the Scientist's payload."""
+    return [
+        t.model_dump(mode="json", include=_TYPE_FIELDS, exclude_none=True) for t in catalog.types
+    ]
+
+
 def run_scientist(
-    llm: LLMClient, pack: KnowledgePack, inp: ScientistInput
+    llm: LLMClient,
+    pack: KnowledgePack,
+    inp: ScientistInput,
+    *,
+    experiment_types: ExperimentTypeCatalog,
 ) -> ScientificSpecification:
     payload: dict[str, Any] = {
         "task": inp.task,
         "available_metrics": {name: info.description for name, info in METRICS.items()},
+        "experiment_types": experiment_types_payload(experiment_types),
     }
     if inp.previous_specification is not None:
         payload["previous_specification"] = inp.previous_specification

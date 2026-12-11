@@ -11,6 +11,7 @@ import typer
 from experimental_system.agents.scientist import scientist_system_prompt
 from experimental_system.app import knowledge_pack, run_task, scenario_task
 from experimental_system.config import ConfigError, Settings
+from experimental_system.experiment_types import ExperimentTypeError
 from experimental_system.knowledge.cards import KnowledgePackError
 from experimental_system.scenarios import ScenarioError, list_scenarios, load_scenario
 from experimental_system.schemas.devices import DeviceCommand
@@ -125,7 +126,7 @@ def run(
             max_iterations=max_iterations,
             approver=_confirm if need_approval else None,
         )
-    except (ConfigError, KnowledgePackError) as exc:
+    except (ConfigError, KnowledgePackError, ExperimentTypeError) as exc:
         raise _fail(str(exc)) from exc
     _print_summary(result.state, result.store.dir)
 
