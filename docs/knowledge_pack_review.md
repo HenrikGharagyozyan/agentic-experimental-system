@@ -5,7 +5,7 @@ LLM-агент Scientist получает в системном промпте �
 знаний (поиска по статьям нет). Агент цитирует карточки по `card_id`; числа он не
 считает — все расчёты делает детерминированный код (`scientific_core`).
 
-- Карточек: 10; размер: 20871 символов; sha256: `6c20c509cf3e47361d4c66afba10b858cc80cc073caf0cf4310dcfbdcbbc7f59`
+- Карточек: 11; размер: 24087 символов; sha256: `778fbbb3cd75641f3f91379821818dcb9c2c0a0b7b25ac734791b898a113376e`
 - Источники: `data/knowledge/cards/*.md`; первоисточники — три статьи в `data/papers/`
   (Delloye et al. 2023; Huang et al. 2021; Zhao & Chi 2020).
 - Перегенерировать: `uv run expsys knowledge` (тест `test_review_document_is_up_to_date`
@@ -30,7 +30,7 @@ LLM-агент Scientist получает в системном промпте �
 <!-- BEGIN VERBATIM KNOWLEDGE PACK -->
 # Knowledge pack
 
-The 10 knowledge cards below are your ONLY scientific references (human-curated summaries of the papers, with equation/section references, and of unpublished results of our partner lab). Cite the cards you rely on by their `card_id` in `citations`; never cite anything else. Lines marked 'Discrepancy' or 'Note' explain where our convention differs from the printed paper or where the lab practice differs from the literature. Cards tagged `lab` report past lab runs: their numbers are historical observations, not allowed device settings or ranges (device facts come only from the device registry).
+The 11 knowledge cards below are your ONLY scientific references (human-curated summaries of the papers, with equation/section references, and of unpublished results of our partner lab). Cite the cards you rely on by their `card_id` in `citations`; never cite anything else. Lines marked 'Discrepancy' or 'Note' explain where our convention differs from the printed paper or where the lab practice differs from the literature. Cards tagged `lab` report past lab runs: their numbers are historical observations, not allowed device settings or ranges (device facts come only from the device registry).
 
 ---
 
@@ -256,6 +256,54 @@ t, J_ij = Re(t_i conj(t_j)) = Re(t_i)Re(t_j) + Im(t_i)Im(t_j), a coupling matrix
 t, not a uniform magnetization; with the phase bias computed from T (card
 coupling_matrix_from_tm) the ground state becomes a magnetized region. Two target modes
 give two regions whose overlap couples them (card replica_overlap).
+
+---
+
+## Card `lcc_settling_and_history` — LC cell: settling times, history dependence, OFF vs 0.1 Vpp, reset procedure, drift
+
+Source: PhotonicsAI lab (YSU), unpublished lab results: docs/lab/experiments_overview.md §2.2-2.5, §3 (glossary), §4, §6.1; data/lab/data/voltage_history_retry02/analysis.json; lab_reference/code/TM_Retrieval_Codex/platform_bridge/POLICY.json; lab_reference/code/optical_rc/settling_check.py
+Tags: lab, lc cell, settling, history, hysteresis, drift, stability, reset
+
+A voltage setpoint is not a state: the optical response of the LC cell depends on how
+and how long ago it got there (q in E = H(V, q) x + b). Every TM or RC measurement must
+record the voltage path and the dwell times, and judge stationarity by measurement.
+
+Transients (Oct 2026):
+- Switch 12 -> 0.1 Vpp: the mean signal in two consecutive frames fell from 155.5 to
+  1.03 gray, then 4.43 after 5 s and 16.38 after 300 s (first frame partly saturated, so
+  no time constant can be fitted). A TM taken right after the switch was useless (mean
+  r 0.014) versus r 0.758 after 300 s.
+- After this history, OFF read 15.59 gray versus 10.66 for the initial OFF.
+- Fixed-pattern stability (one mask, ~2 frames/s, r = pixel correlation of frames):
+  OFF over 10 min r(first, last) 0.888 with mean brightness 8.02 -> 8.01; 1.5 Vpp reached
+  from below r 0.751 vs from above 0.927 within the 300 s dwell; between the two
+  histories at 1.5 Vpp r 0.574 at the start and 0.778 at the end. Order and time were not
+  counterbalanced (one run).
+- RC cycles: 8 Vpp after a 600 s dwell gave 99.8% of late frames with r >= 0.90, while
+  1 Vpp stayed unstable within 20 min; returning to 4 Vpp after 180 s gave a reference r
+  of only 0.231 (cycle 6). Between preparations even the same-macro power changed.
+
+Dwell practice that varied between campaigns: 15-30 s per ascending step (Oct),
+60 s per step in descending sweeps (120 s first), 300 s before publication TMs (300 s
+first / 60 s next in centred sweeps), 600-900 s in RC cycles. A lab script adds one extra
+180 s dwell when the 1-min fixed-pattern r falls below 0.5 at <= 1 Vpp and keeps both
+measurements. Note: there is no validated settle time; the lab itself treats each as a
+protocol choice.
+
+OFF vs 0.1 Vpp: "CH1 OFF" (output disabled) and 0.1 Vpp are different preparations with
+different responses; "no_generator" means the generator was not touched, not that the
+cell was undriven. Historical downward reset: 12 Vpp -> OFF -> 0.1 Vpp -> 5 s OFF -> ON ->
+60-120 s -> target. Note: in a monotone descending sweep such a reset changes the object
+being compared, so descending sweeps deliberately skip it.
+
+Illumination change (separate from voltage): after the light changed, the first frame
+(0.05 s) had 11-12% of the original brightness, > 90% recovered after 2.5-2.6 s. With
+constant light the global CV was 0.5-0.9% but 15-18% over the 16 windows: a stable mean
+brightness does not imply a stable per-window response.
+
+Open (lab): separate electrical history, illumination and drift (repeat identical
+voltage paths on different preparations/days; measure cell voltage, temperature, input
+and output optical power). Historical values, not allowed device settings.
 
 ---
 
