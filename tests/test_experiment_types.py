@@ -1,10 +1,16 @@
-"""Experiment type catalog: schema rules."""
+"""Experiment type catalog: schema rules and the YAML loader."""
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
+from experimental_system.experiment_types import (
+    ExperimentTypeError,
+    load_experiment_types,
+    parse_experiment_types,
+)
 from experimental_system.schemas import ExperimentType, ExperimentTypeCatalog
 
 
@@ -57,3 +63,52 @@ def test_catalog_rejects_duplicates_and_empty() -> None:
         ExperimentTypeCatalog.model_validate({"types": [_type("a_type"), _type("a_type")]})
     with pytest.raises(ValidationError, match="at least 1"):
         ExperimentTypeCatalog.model_validate({"types": []})
+
+
+# --- loader -------------------------------------------------------------------------------
+
+TOY_YAML = """
+types:
+  - type_id: toy_type
+    title: Toy
+    goal: Test the loader.
+    status: implemented
+    success_criteria:
+      - {metric: energy_gap, op: "<=", target: 0.0}
+  - type_id: toy_planned
+    title: Toy planned
+    goal: Not runnable yet.
+    status: planned
+    lab_acceptance: "mean blind r >= 0.90"
+"""
+
+
+def test_parse_valid_catalog() -> None:
+    catalog = parse_experiment_types(TOY_YAML, "toy.yaml")
+    assert catalog.ids == {"toy_type", "toy_planned"}
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("types: [", "invalid YAML"),
+        ("types: []", "at least 1"),
+        (TOY_YAML.replace("status: implemented", "status: maybe"), "status"),
+        (TOY_YAML.replace("metric: energy_gap", "metric: blind_r"), "toy_type: blind_r"),
+    ],
+)
+def test_parse_invalid_catalog_fails_clearly(text: str, message: str) -> None:
+    with pytest.raises(ExperimentTypeError, match=message) as info:
+        parse_experiment_types(text, "toy.yaml")
+    assert str(info.value).startswith("toy.yaml: ")
+
+
+def test_load_missing_file(tmp_path: Path) -> None:
+    with pytest.raises(ExperimentTypeError, match="not found"):
+        load_experiment_types(tmp_path / "missing.yaml")
+
+
+def test_load_from_file(tmp_path: Path) -> None:
+    path = tmp_path / "types.yaml"
+    path.write_text(TOY_YAML, encoding="utf-8")
+    assert load_experiment_types(path).ids == {"toy_type", "toy_planned"}
