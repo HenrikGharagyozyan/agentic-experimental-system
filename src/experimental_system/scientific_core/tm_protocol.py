@@ -215,3 +215,84 @@ def fit(
         errors.append(err)
     mse = np.asarray(errors)
     return FitResult(coefficients=best, validation_mse=mse, chosen_start=np.argmin(mse, axis=0))
+
+
+# --- blind quality and acceptance gates (paper_tm_review.evaluate) --------------------------
+
+GATE_R = 0.90  # per-output Pearson r threshold
+GATE_FRACTION = 0.90  # required mean r and fraction of good outputs
+FLAG_SIGMAS = 6.0  # robust sigmas
+FLAG_SPAN_FRACTION = 0.15  # of the train P95 - P5 intensity span
+FLAG_MIN = 3.0  # absolute floor, in intensity units (camera DN in the lab)
+_MAD_TO_SIGMA = 1.4826
+
+
+def pearson_columns(a: npt.ArrayLike, b: npt.ArrayLike) -> npt.NDArray[np.float64]:
+    """Pearson r per column of two (L, M) arrays (0 for a constant column)."""
+    x = np.asarray(a, dtype=np.float64)
+    y = np.asarray(b, dtype=np.float64)
+    x = x - x.mean(axis=0)
+    y = y - y.mean(axis=0)
+    denominator = np.sqrt((x * x).sum(axis=0) * (y * y).sum(axis=0))
+    return np.asarray((x * y).sum(axis=0) / np.maximum(denominator, 1e-20))
+
+
+def large_residual_flags(
+    measured: npt.ArrayLike, predicted: npt.ArrayLike, train_intensity: npt.ArrayLike
+) -> npt.NDArray[np.bool_]:
+    """(L, M) True where |res - median(res)| exceeds the per-output limit.
+
+    res = predicted - measured; limit = max(6 * 1.4826 * MAD(res), 15% of the train
+    P95 - P5 intensity span, 3 intensity units). A screening rule, not a test.
+    """
+    residual = np.asarray(predicted, dtype=np.float64) - np.asarray(measured, dtype=np.float64)
+    centre = np.median(residual, axis=0)
+    sigma = _MAD_TO_SIGMA * np.median(np.abs(residual - centre), axis=0)
+    train = np.asarray(train_intensity, dtype=np.float64)
+    span = np.quantile(train, 0.95, axis=0) - np.quantile(train, 0.05, axis=0)
+    limit = np.maximum.reduce(
+        (FLAG_SIGMAS * sigma, FLAG_SPAN_FRACTION * span, np.full(len(span), FLAG_MIN))
+    )
+    return np.asarray(np.abs(residual - centre) > limit)
+
+
+@dataclass(frozen=True)
+class BlindQuality:
+    """Quality of a fit on ONE blind subset (the lab judges blind_full and blind_half apart)."""
+
+    r: npt.NDArray[np.float64]  # (M,) Pearson r of measured vs predicted intensity
+    flags: npt.NDArray[np.bool_]  # (L_blind, M) large-residual flags
+    rmse: npt.NDArray[np.float64]  # (M,) intensity units
+    mean_r: float
+    fraction_r90: float  # outputs with r >= 0.90
+    fraction_joint_pass: float  # outputs with r >= 0.90 and no flagged residual
+    flagged_outputs: int
+    correlation_gate: bool  # mean r >= 0.90 and fraction_r90 >= 0.90
+    joint_gate: bool  # mean r >= 0.90 and fraction_joint_pass >= 0.90
+
+
+def blind_quality(
+    measured: npt.ArrayLike, predicted: npt.ArrayLike, train_intensity: npt.ArrayLike
+) -> BlindQuality:
+    """Per-output r, residual flags and both acceptance gates for one blind subset (L, M)."""
+    obs = np.asarray(measured, dtype=np.float64)
+    pred = np.asarray(predicted, dtype=np.float64)
+    if obs.shape != pred.shape or obs.ndim != 2:
+        raise ValueError("measured and predicted must have the same (L, M) shape")
+    r = pearson_columns(obs, pred)
+    flags = large_residual_flags(obs, pred, train_intensity)
+    good = (r >= GATE_R) & ~flags.any(axis=0)
+    mean_r = float(r.mean())
+    fraction_r90 = float((r >= GATE_R).mean())
+    fraction_good = float(good.mean())
+    return BlindQuality(
+        r=r,
+        flags=flags,
+        rmse=np.sqrt(np.mean((obs - pred) ** 2, axis=0)),
+        mean_r=mean_r,
+        fraction_r90=fraction_r90,
+        fraction_joint_pass=fraction_good,
+        flagged_outputs=int(flags.any(axis=0).sum()),
+        correlation_gate=mean_r >= GATE_R and fraction_r90 >= GATE_FRACTION,
+        joint_gate=mean_r >= GATE_R and fraction_good >= GATE_FRACTION,
+    )

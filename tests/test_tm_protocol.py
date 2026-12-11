@@ -121,3 +121,48 @@ def test_spectral_start_shape_and_scale() -> None:
     s = tp.spectral_start(x, intensity)
     assert s.shape == (x.shape[1], intensity.shape[1])
     np.testing.assert_allclose(np.linalg.norm(s, axis=0), np.sqrt(intensity.mean(axis=0)))
+
+
+# --- blind quality and gates ---------------------------------------------------------------
+
+
+def test_pearson_columns() -> None:
+    a = np.array([[1.0, 1.0], [2.0, 1.0], [3.0, 1.0]])
+    r = tp.pearson_columns(a, np.array([[2.0, 5.0], [4.0, 3.0], [6.0, 1.0]]))
+    np.testing.assert_allclose(r, [1.0, 0.0])  # constant column -> 0, no division error
+
+
+def test_large_residual_flags_use_the_maximum_of_three_limits() -> None:
+    rng = np.random.default_rng(0)
+    measured = 100 + rng.normal(0, 1, (200, 2))
+    predicted = measured + rng.normal(0, 0.1, (200, 2))
+    predicted[5, 0] += 4.0  # above the 3-unit floor (span and MAD are small here)
+    predicted[6, 1] += 2.0  # below the floor: not flagged
+    train = np.tile([[0.0, 0.0]], (100, 1))
+    flags = tp.large_residual_flags(measured, predicted, train)
+    assert flags[5, 0] and not flags[6, 1] and flags.sum() == 1
+    wide = np.column_stack((np.linspace(0, 100, 100), np.linspace(0, 100, 100)))
+    assert not tp.large_residual_flags(measured, predicted, wide).any()  # 15% of span = 13.5
+
+
+def test_blind_quality_gates() -> None:
+    rng = np.random.default_rng(1)
+    measured = rng.uniform(10, 200, (300, 10))
+    train = measured[:100]
+    perfect = tp.blind_quality(measured, measured + rng.normal(0, 0.5, measured.shape), train)
+    assert perfect.mean_r > 0.99 and perfect.correlation_gate and perfect.joint_gate
+    assert perfect.fraction_r90 == 1.0 and perfect.flagged_outputs == 0
+
+    noisy = measured.copy()
+    noisy[:, 0] = rng.uniform(10, 200, 300)  # one output unpredictable: 9/10 = 0.9 still ok
+    one_bad = tp.blind_quality(measured, noisy, train)
+    assert one_bad.fraction_r90 == 0.9 and one_bad.correlation_gate == (one_bad.mean_r >= 0.9)
+
+    outliers = measured + rng.normal(0, 0.5, measured.shape)
+    outliers[0, :2] += 60.0  # one large residual in two outputs (limit ~ 0.15 * span ~ 26)
+    flagged = tp.blind_quality(measured, outliers, train)
+    assert flagged.correlation_gate and flagged.flagged_outputs == 2
+    assert flagged.fraction_joint_pass == 0.8 and not flagged.joint_gate
+
+    with pytest.raises(ValueError, match="same"):
+        tp.blind_quality(measured, measured[:, :3], train)
