@@ -19,8 +19,9 @@ TaskRequest
    ▼
 ┌───────────┐ системный промпт ┌────────────────┐
 │ Scientist │◄─────────────────│ Knowledge pack │   (все карточки целиком, без поиска)
-└─────┬─────┘                  └────────────────┘
-      │ ScientificSpecification (критерии успеха = метрики scientific_core)
+└─────┬─────┘◄───────┐         └────────────────┘
+      │              └── каталог типов экспериментов (configs/experiment_types.yaml)
+      │ ScientificSpecification (task_type из каталога; критерии = метрики scientific_core)
       ▼
 ┌────────────┐   список устройств/процедур (без диапазонов)
 │ Experiment │◄────────────── Device Registry
@@ -173,6 +174,16 @@ Agent ──► LoggedLLM (бюджет вызовов + llm_calls.jsonl)
 ### 4.10 Научные знания: knowledge pack (`knowledge/cards.py`, `data/knowledge/cards/`)
 Только научные знания и только для Scientist (никогда не источник фактов об устройствах).
 **Поиска нет**: все карточки целиком входят в системный промпт Scientist.
+
+Два вида карточек:
+- **по статьям** (Delloye, Huang, Zhao & Chi): `source` называет статью и уравнение;
+- **по материалам лаборатории** (тег `lab`, в `source` пометка «unpublished lab
+  results» и путь в `docs/lab/`, `data/lab/` или `lab_reference/`): локальность и
+  гистерезис LCC, времена установления, протокол TM, захват и регистрация, оптический
+  RC, план Изинга. Сами материалы неопубликованы и лежат локально (`.gitignore`); в
+  карточках только пересказ, короткие числа и пути. Тест проверяет пометку. Шапка пакета
+  говорит Scientist, что числа из таких карточек — история прогонов, а не настройки
+  приборов.
 ```
 data/knowledge/cards/*.md  (YAML front matter: id, title, source, tags + markdown)
         │  CardDirectorySource.cards()   — парсинг и проверка каждой карточки
@@ -194,9 +205,34 @@ KnowledgePack(text, cards, sha256) ──► prompts/scientist.md + "\n\n" + pac
 - Интерфейс источника — `KnowledgeSource.cards() -> list[KnowledgeCard]` (сейчас каталог;
   при росте объёма можно вернуть поиск, см. DEVLOG).
 
-**Почему без RAG.** Статей три, карточек меньше десяти — весь объём помещается в промпт. Поиск
+**Почему без RAG.** Статей три, карточек 15 (≈37 тыс. символов) — весь объём помещается в промпт. Поиск
 только добавлял риск, что нужная формула не попадёт в выдачу, и делал поведение
 Scientist'а зависимым от индекса.
+
+### 4.10a Каталог типов экспериментов (`configs/experiment_types.yaml`, `experiment_types.py`)
+Список видов экспериментов, из которого Scientist выбирает `task_type`. Это данные, а не
+enum: новый тип добавляется правкой YAML.
+```
+configs/experiment_types.yaml ──parse_experiment_types──► ExperimentTypeCatalog
+        (схема schemas/experiment_types.py + метрики критериев ∈ METRICS)
+                     │ experiment_types_payload (id, title, goal, status, критерии,
+                     ▼                           lab_acceptance, notes)
+            payload Scientist ──► проверка task_type в run_scientist
+```
+- `status`: `implemented` — работает end-to-end сейчас (на симуляции), успех измерим без
+  истины; `simulation_only` — работает, но судить может только симулятор (нужна истинная
+  T); `planned` — описан, не запускается.
+- Сейчас: `ising_ground_state`, `tm_calibration_focusing`, `cluster_coupling`
+  (implemented), `tm_calibration_accuracy` (simulation_only) и семь лабораторных типов из
+  §7 отчёта лаборатории (planned): проверка регистрации и захвата, квалификация ячейки,
+  TM одной точки, sweep TM по напряжению, опыт по истории, полный RC, масштаб и другие
+  задачи.
+- `success_criteria` — только метрики `scientific_core`; собственное правило
+  лаборатории (blind r ≥ 0,90, accurate prefix…) хранится текстом в `lab_acceptance`,
+  пока ядро его не считает.
+- Scientist может предложить тип вне каталога, но тогда обязан задать open question с
+  его именем — иначе код отклоняет ответ.
+- Путь: `EXPSYS_EXPERIMENT_TYPES_PATH`; каталог загружается до создания каталога прогона.
 
 ### 4.11 Агенты (`agents/`, `prompts/`)
 Каждый агент = системный промпт (`prompts/<agent>.md`) + функция «контекст →
@@ -204,7 +240,7 @@ Scientist'а зависимым от индекса.
 
 | Агент | Видит | Выдаёт | Проверки в коде |
 |---|---|---|---|
-| Scientist | задача, knowledge pack (в системном промпте), каталог метрик, (REMODEL: прошлая спецификация, обоснование, история) | `ScientificSpecification` | цитаты ⊆ id карточек пакета; метрики ∈ каталог; спецификация изменилась |
+| Scientist | задача, knowledge pack (в системном промпте), каталог метрик, каталог типов экспериментов, (REMODEL: прошлая спецификация, обоснование, история) | `ScientificSpecification` | цитаты ⊆ id карточек пакета; метрики ∈ каталог; `task_type` ∈ каталог типов или есть open question с его именем; спецификация изменилась |
 | Experiment | спецификация, устройства/процедуры **без диапазонов**, (REPLAN: прошлый план, рекомендации, `parameter_suggestions`, история) | `ExperimentPlan` | устройства существуют; план изменился |
 | Runner | план, **полный** реестр, статусы, нарушения валидатора | `CommandBatch` | step_id из плана; устройство доступно; + Safety Validator |
 | Analyst | спецификация, план, **выполненные команды**, сводка исполнения, Metrics (вкл. `snr`, `signal_level`), история, каталог настраиваемых параметров (только для подсказок) | `AnalysisReport` (+ `parameter_suggestions`) | referenced_metrics ⊆ Metrics; каждая подсказка проходит `check_value` + `check_applicability`; **DONE → REPLAN, если критерии не выполнены** |
@@ -231,7 +267,7 @@ route: DONE → finalize        REPLAN  → experiment (iteration+1)
 
 ### 4.13 Сценарии и сборка (`scenarios.py`, `app.py`, `configs/scenarios/`)
 Сценарий = задача + `SimulationWorld` + (для FakeLLM) ответы агентов. `app.run_task`
-собирает knowledge pack → registry → backend → LLM-клиенты (с логированием и бюджетом) → оркестратор;
+собирает knowledge pack → каталог типов → registry → backend → LLM-клиенты (с логированием и бюджетом) → оркестратор;
 CLI и e2e-тесты используют одну и ту же сборку.
 
 ### 4.14 CLI (`cli.py`)
@@ -266,6 +302,9 @@ CLI и e2e-тесты используют одну и ту же сборку.
 | Большие массивы не идут в LLM | backend → `.npy` + `data_ref`; сводки для агентов содержат только скаляры |
 | `extra="forbid"` | базовый `Contract` всех схем |
 | Цитаты Scientist реальны | проверка в `run_scientist`: каждый `card_id` есть в knowledge pack |
+| `task_type` не выдуман молча | проверка в `run_scientist`: тип из каталога или open question с его именем |
+| Каталог не обещает непроверяемого | загрузчик: метрики критериев каталога ∈ `METRICS` |
+| Неопубликованные данные лаборатории не в git | `.gitignore` (`docs/lab/*.md`, `data/lab/`, `lab_reference/`); тест пометки лабораторных карточек |
 | DONE только при выполненных критериях | `run_analyst` переводит DONE → REPLAN |
 
 ## 7. Известные ограничения (MVP)
@@ -279,11 +318,20 @@ CLI и e2e-тесты используют одну и ту же сборку.
 - Точный основной уровень — только для N ≤ 20; для больших N используются
   `plateau_fraction`, `replica_overlap`, `target_signal`.
 - Tool-calling режим LLM, DPR/MPR — `TODO(later)`.
+- Лабораторные типы экспериментов только описаны (`planned`): метрик TM лаборатории
+  (blind r, gate, TMDP) и RC (accurate prefix) в `scientific_core` пока нет; наш GGS не
+  имеет фона `b`, который подгоняет лаборатория.
 - Knowledge pack ограничен размером промпта; при росте базы знаний понадобится вернуть
   поиск (см. DEVLOG, «Как вернуть RAG»).
 - Оркестратор синхронный; approval — callback в CLI (для API понадобится `interrupt`).
 
 ## 8. Что дальше
+
+0. **`feature/tm-protocol`**: повторить алгоритм восстановления TM лаборатории
+   (`A = [X, 1]`, multistart, train/validation/blind, два gate) в `scientific_core` и
+   проверить на `data/lab` (3 Vpp проходит, 12 Vpp проваливается). План —
+   `docs/lab/TM_PROTOCOL_NOTES.md`, §9. Затем добавить метрики, чтобы `tm_single_point`
+   стал `implemented`.
 
 1. **Digital twin**: `SimulationWorld` → параметры, откалиброванные по реальной установке
    (LUT SLM, шум и битность камеры, дрейф T, задержки триггера), тот же интерфейс backend.

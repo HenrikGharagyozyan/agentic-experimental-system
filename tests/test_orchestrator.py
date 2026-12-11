@@ -23,6 +23,7 @@ def settings() -> Settings:
         registry_path=REPO / "configs/devices/simulation.yaml",
         scenarios_dir=REPO / "configs/scenarios",
         knowledge_cards_dir=REPO / "data/knowledge/cards",
+        experiment_types_path=REPO / "configs/experiment_types.yaml",
     )
 
 

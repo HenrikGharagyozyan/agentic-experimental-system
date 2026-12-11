@@ -33,6 +33,11 @@ from experimental_system.schemas.execution import (
     ExecutionStatus,
     Measurement,
 )
+from experimental_system.schemas.experiment_types import (
+    ExperimentType,
+    ExperimentTypeCatalog,
+    ExperimentTypeStatus,
+)
 from experimental_system.schemas.knowledge import KnowledgeCard
 from experimental_system.schemas.plan import ExperimentPlan, PlanStep
 from experimental_system.schemas.state import (
@@ -65,6 +70,9 @@ __all__ = [
     "ExperimentPlan",
     "ExperimentState",
     "ExperimentStatus",
+    "ExperimentType",
+    "ExperimentTypeCatalog",
+    "ExperimentTypeStatus",
     "Identifier",
     "IterationRecord",
     "KnowledgeCard",

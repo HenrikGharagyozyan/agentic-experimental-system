@@ -85,6 +85,13 @@ def test_knowledge_errors_are_clean(isolated: Path, monkeypatch: pytest.MonkeyPa
     assert missing.exit_code == 1 and "not found" in missing.output
 
 
+def test_experiment_type_errors_are_clean(isolated: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EXPSYS_EXPERIMENT_TYPES_PATH", str(isolated / "nowhere.yaml"))
+    run = runner.invoke(app, ["run", "--scenario", "runner_out_of_range"])
+    assert run.exit_code == 1 and "experiment type catalog not found" in run.output
+    assert not (isolated / "runs").exists()  # fails before a run directory is created
+
+
 def test_model_option_overrides_all_agents(monkeypatch: pytest.MonkeyPatch) -> None:
     import experimental_system.cli as cli
     from experimental_system.config import ConfigError, Settings

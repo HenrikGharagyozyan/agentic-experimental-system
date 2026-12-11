@@ -40,6 +40,7 @@ from experimental_system.llm.tracking import CallBudget
 from experimental_system.orchestrator.report import render_report
 from experimental_system.schemas.analysis import Decision
 from experimental_system.schemas.devices import DeviceCommand
+from experimental_system.schemas.experiment_types import ExperimentTypeCatalog
 from experimental_system.schemas.state import ExperimentState, ExperimentStatus, IterationRecord
 from experimental_system.schemas.task import TaskRequest
 from experimental_system.scientific_core.evaluation import compute_metrics
@@ -59,6 +60,7 @@ class GraphState(TypedDict):
 class OrchestratorDeps:
     llms: dict[AgentName, LLMClient]
     knowledge: KnowledgePack
+    experiment_types: ExperimentTypeCatalog
     registry: DeviceRegistry
     backend: ExecutionBackend
     store: RunStore
@@ -182,6 +184,7 @@ class Orchestrator:
                 analyst_feedback=remodel,
                 history=self._history(state),
             ),
+            experiment_types=self.deps.experiment_types,
         )
         return state.model_copy(update={"specification": spec, **_cleared()})
 

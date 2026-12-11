@@ -72,6 +72,8 @@ class Settings(BaseSettings):
     # --- Scientific knowledge (static knowledge pack in the Scientist's prompt) -----------
     knowledge_cards_dir: Path = Path("data/knowledge/cards")
     knowledge_pack_max_chars: int = Field(default=60_000, gt=0)  # ~15k tokens
+    # Catalog of experiment types the Scientist chooses task_type from (data, not code).
+    experiment_types_path: Path = Path("configs/experiment_types.yaml")
 
     # --- tests -------------------------------------------------------------------------------
     run_live: bool = False  # EXPSYS_RUN_LIVE=1 enables @pytest.mark.live tests
