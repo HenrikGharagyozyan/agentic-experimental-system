@@ -10,7 +10,7 @@ from experimental_system.devices import (
     all_accepted,
     check_value,
 )
-from experimental_system.schemas import CommandParam, DeviceCommand, ScalarValue
+from experimental_system.schemas import CommandParam, DeviceCommand, RegistryDocument, ScalarValue
 
 
 def _cmd(device: str, op: str, **params: tuple[ScalarValue, str | None]) -> DeviceCommand:
@@ -202,3 +202,35 @@ def test_noise_repeats_needs_at_least_five_frames(
     assert "diagnostic only, does not average or improve the measurement" in spec.description
     assert check_value(spec, 4, None)[0].code == "out_of_range"
     assert check_value(spec, 5, None) == []
+
+
+def _two_mode_validator() -> SafetyValidator:
+    """An operation with a required parameter that applies only to mode 'a'."""
+    operation = {
+        "name": "run",
+        "parameters": [
+            {
+                "name": "mode",
+                "kind": "choice",
+                "choices": ["a", "b"],
+                "required": False,
+                "default": "a",
+            },
+            {"name": "alpha", "kind": "float", "applies_to": {"mode": ["a"]}},
+        ],
+    }
+    device = {"device_id": "dev", "kind": "procedures", "operations": [operation]}
+    document = RegistryDocument.model_validate(
+        {"name": "t", "simulation_only": True, "devices": [device]}
+    )
+    return SafetyValidator(YamlDeviceRegistry(document))
+
+
+def test_required_parameter_is_required_only_where_it_applies() -> None:
+    validator = _two_mode_validator()
+    assert _codes(validator, _cmd("dev", "run")) == ["missing_parameter"]  # default mode a
+    assert _codes(validator, _cmd("dev", "run", mode=("a", None))) == ["missing_parameter"]
+    assert validator.validate(_cmd("dev", "run", mode=("b", None))).accepted
+    assert validator.validate(_cmd("dev", "run", alpha=(1.0, None))).accepted
+    both = _cmd("dev", "run", mode=("b", None), alpha=(1.0, None))
+    assert _codes(validator, both) == ["not_applicable"]

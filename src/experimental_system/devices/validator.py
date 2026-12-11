@@ -128,10 +128,14 @@ class SafetyValidator:
                         message=f"operation {operation.name!r} has no parameter {name!r}",
                     )
                 )
+        values = {k: p.value for k, p in command.parameters.items()}
         for spec in operation.parameters:
             given = command.parameters.get(spec.name)
             if given is None:
-                if spec.required:
+                # "required" means "required when it applies": a required parameter of
+                # another algorithm (applies_to does not hold) may be left out.
+                applicable = check_applicability(operation, spec.name, values) is None
+                if spec.required and applicable:
                     violations.append(
                         Violation(
                             code="missing_parameter",
@@ -141,7 +145,6 @@ class SafetyValidator:
                     )
                 continue
             violations.extend(check_value(spec, given.value, given.unit))
-        values = {k: p.value for k, p in command.parameters.items()}
         for name in command.parameters:
             problem = check_applicability(operation, name, values)
             if problem is not None:
