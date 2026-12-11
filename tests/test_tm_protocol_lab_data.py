@@ -5,6 +5,9 @@ absent (other machines, CI). They only read arrays; nothing is written.
 
 Level 1: from the stored coefficients, recompute prediction, blind r, residual flags,
 gates and power and compare them with the lab's fit.npz / per_output.csv / quality.json.
+Level 2: run OUR fit on the stored codes and observed intensities with the point's seed and
+compare gauge-invariant quantities (each output's phase is arbitrary, so coefficients
+themselves are not comparable).
 """
 
 import csv
@@ -98,3 +101,46 @@ def test_expected_verdicts(point: dict[str, Any]) -> None:
     for summary in point["quality"]:
         assert summary["meets_correlation_gate"] is passes
         assert summary["meets_joint_gate"] is passes
+
+
+# Level 2 tolerances. A read-only check showed agreement to ~1e-6; these leave room for
+# other BLAS builds without hiding a real algorithmic difference.
+R_TOL = 1e-3
+POWER_TOL = 1e-3
+PREDICTION_REL_TOL = 1e-3
+
+
+@pytest.mark.parametrize("dtype", [np.complex128, np.complex64])
+def test_level2_our_fit_reproduces_the_lab_fit(
+    point: dict[str, Any], dtype: tp.ComplexDType
+) -> None:
+    fit = point["fit"]
+    observed = fit["observed"]
+    s = tp.SQUARE_COUNTS.slices()
+    x = tp.field(point["codes"], dtype)
+    ours = tp.fit(
+        x[s["train"]],
+        observed[s["train"]],
+        x[s["validation"]],
+        observed[s["validation"]],
+        seed=point["design"]["seed"],
+        dtype=dtype,
+    )
+    coefficients = ours.coefficients.astype(np.complex128)
+    prediction = tp.predict(tp.field(point["codes"]), coefficients)
+    scale = float(fit["prediction"].max())
+    assert np.abs(prediction - fit["prediction"]).max() <= PREDICTION_REL_TOL * scale
+    np.testing.assert_allclose(ours.validation_mse, fit["validation_mse"], rtol=1e-3)
+
+    obs = observed.astype(np.float64)
+    for blind, key in (("full", "blind_full"), ("half", "blind_half")):
+        q = tp.blind_quality(obs[s[key]], prediction[s[key]], obs[s["train"]])
+        np.testing.assert_allclose(q.r, fit[f"r_{blind}"], atol=R_TOL)
+        lab = next(row for row in point["quality"] if row["blind"] == blind)
+        assert q.correlation_gate == lab["meets_correlation_gate"]
+        assert q.joint_gate == lab["meets_joint_gate"]
+
+    np.testing.assert_allclose(tp.coupling_power(coefficients), fit["power"], atol=POWER_TOL)
+    np.testing.assert_allclose(
+        np.abs(coefficients[-1]), np.abs(fit["coefficients"][-1]), rtol=1e-2, atol=1e-3
+    )
