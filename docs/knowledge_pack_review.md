@@ -5,7 +5,7 @@ LLM-агент Scientist получает в системном промпте �
 знаний (поиска по статьям нет). Агент цитирует карточки по `card_id`; числа он не
 считает — все расчёты делает детерминированный код (`scientific_core`).
 
-- Карточек: 9; размер: 17514 символов; sha256: `0840efd1e6fcc9a89bea52f8d93d10ad28a0900919aa5d0c8489641d9a298330`
+- Карточек: 9; размер: 17788 символов; sha256: `8b66933b2e8767def7cea111c83bf7fa923ccd58037f80671e4c505aceeedcec`
 - Источники: `data/knowledge/cards/*.md`; первоисточники — три статьи в `data/papers/`
   (Delloye et al. 2023; Huang et al. 2021; Zhao & Chi 2020).
 - Перегенерировать: `uv run expsys knowledge` (тест `test_review_document_is_up_to_date`
@@ -30,7 +30,7 @@ LLM-агент Scientist получает в системном промпте �
 <!-- BEGIN VERBATIM KNOWLEDGE PACK -->
 # Knowledge pack
 
-The 9 knowledge cards below are your ONLY scientific references (human-curated summaries of the papers, with equation/section references). Cite the cards you rely on by their `card_id` in `citations`; never cite anything else. Lines marked 'Discrepancy' or 'Note' explain where our convention differs from the printed paper.
+The 9 knowledge cards below are your ONLY scientific references (human-curated summaries of the papers, with equation/section references, and of unpublished results of our partner lab). Cite the cards you rely on by their `card_id` in `citations`; never cite anything else. Lines marked 'Discrepancy' or 'Note' explain where our convention differs from the printed paper or where the lab practice differs from the literature. Cards tagged `lab` report past lab runs: their numbers are historical observations, not allowed device settings or ranges (device facts come only from the device registry).
 
 ---
 
