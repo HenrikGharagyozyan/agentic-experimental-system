@@ -5,6 +5,12 @@
 Изинг-машина на оптике (Delloye et al. 2023), калибровка матрицы передачи по одним
 интенсивностям (GGS, Huang et al. 2021) и фазовое восстановление GS (Zhao & Chi 2020).
 
+Целевой стенд — лаборатория PhotonicsAI (ЕГУ): SLM → жидкокристаллическая ячейка (LCC),
+управляемая напряжением → камера. Основная задача лаборатории — **оптический reservoir
+computing** (прогноз хаоса Курамото–Сивашинского); ключевая процедура — восстановление
+матрицы передачи при разных напряжениях. Их знания уже в системе (карточки `lab`, каталог
+типов экспериментов); работа с железом ещё впереди.
+
 ```
 TaskRequest → Scientist → Experiment → Runner → Safety Validator → Simulation Backend
   (быстрый цикл в Python) → Scientific Core (метрики) → Analyst → DONE / REPLAN / REMODEL / ABORT
@@ -54,6 +60,22 @@ uv run expsys knowledge --full   # весь системный промпт Scie
 `runs/<id>/knowledge_pack.md`. PDF статей лежат только локально (`data/papers/*.pdf` в
 `.gitignore`) — это первоисточники для людей, система их не читает.
 
+Карточки с тегом `lab` пересказывают **неопубликованные** материалы лаборатории. Сами
+материалы (`docs/lab/*.md`, `data/lab/`, `lab_reference/`) лежат только локально и в git
+не попадают. Их код управляет реальным железом: его только читают, никогда не запускают
+и не импортируют. Наши заметки о лаборатории:
+[docs/lab/OPEN_QUESTIONS.md](docs/lab/OPEN_QUESTIONS.md) (вопросы руководителю) и
+[docs/lab/TM_PROTOCOL_NOTES.md](docs/lab/TM_PROTOCOL_NOTES.md) (алгоритм восстановления TM).
+
+### Типы экспериментов
+
+Scientist выбирает `task_type` из каталога
+[configs/experiment_types.yaml](configs/experiment_types.yaml). Это данные, а не код:
+новый тип добавляется правкой YAML. У каждого типа есть цель, входы, выходы, критерии
+(только метрики `scientific_core`), правило приёмки лаборатории и статус: `implemented`,
+`simulation_only` или `planned`. Тип вне каталога допустим, если Scientist задал о нём
+open question.
+
 ### С настоящей LLM (OpenRouter)
 
 ```bash
@@ -88,7 +110,9 @@ EXPSYS_RUN_LIVE=1 uv run pytest -m live   # реальный OpenRouter (нуж�
 ```
 configs/devices/simulation.yaml   Device Registry (симуляция; вымышленные значения)
 configs/scenarios/*.yaml          демо-сценарии: задача + мир симуляции + ответы FakeLLM
-data/knowledge/cards/*.md         карточки знаний (knowledge pack) со ссылками на статьи
+configs/experiment_types.yaml     каталог типов экспериментов (выбор task_type)
+data/knowledge/cards/*.md         карточки знаний: статьи + материалы лаборатории (тег lab)
+docs/lab/                         наши заметки о лаборатории (материалы лаборатории — локально)
 src/experimental_system/
   schemas/         Pydantic-контракты (extra="forbid")
   devices/         YAML-реестр + Safety Validator
@@ -96,6 +120,7 @@ src/experimental_system/
   optimization/    быстрый внутренний цикл (batch-flip, simulated annealing)
   backends/        интерфейс backend + SimulationBackend
   knowledge/       карточки → knowledge pack (проверка, лимит размера)
+  experiment_types.py  загрузка каталога типов экспериментов
   llm/             LLMClient, OpenRouter, FakeLLM, логирование и бюджет
   agents/ prompts/ Scientist, Experiment, Runner, Analyst + системные промпты
   orchestrator/    граф LangGraph, отчёт
