@@ -39,6 +39,7 @@ uv run expsys run --scenario tm_calibration_focusing  # GGS 2-1 (γ=4) + фок�
 uv run expsys run --scenario two_foci_coupling        # тонкая среда, overlap реплик
 uv run expsys run --scenario runner_out_of_range      # валидатор отклоняет 500 мВт
 uv run expsys run --scenario low_signal_diagnostics   # мало света → низкий snr → 10 мВт → успех
+uv run expsys run --scenario tm_single_point_lab_protocol  # протокол TM лаборатории: joint gate → 9 кадров → успех
 uv run expsys show <experiment_id>                    # сводка прогона
 ```
 
@@ -67,6 +68,16 @@ uv run expsys knowledge --full   # весь системный промпт Scie
 [docs/lab/OPEN_QUESTIONS.md](docs/lab/OPEN_QUESTIONS.md) (вопросы руководителю) и
 [docs/lab/TM_PROTOCOL_NOTES.md](docs/lab/TM_PROTOCOL_NOTES.md) (алгоритм восстановления TM).
 
+Алгоритм TM лаборатории повторён в `scientific_core/tm_protocol.py` (в калибровке —
+`algorithm: lab_multistart`). Сверка с архивными данными лаборатории и с синтетикой
+печатает только агрегаты и ничего не пишет:
+
+```bash
+uv run python scripts/tm_protocol_report.py   # уровень 2 пропускается, если нет data/lab
+```
+
+Тесты, читающие `data/lab`, пропускаются, если папки нет (у других разработчиков и в CI).
+
 ### Типы экспериментов
 
 Scientist выбирает `task_type` из каталога
@@ -74,7 +85,8 @@ Scientist выбирает `task_type` из каталога
 новый тип добавляется правкой YAML. У каждого типа есть цель, входы, выходы, критерии
 (только метрики `scientific_core`), правило приёмки лаборатории и статус: `implemented`,
 `simulation_only` или `planned`. Тип вне каталога допустим, если Scientist задал о нём
-open question.
+open question. Из лабораторных типов работает `tm_single_point` (симуляция, критерий
+`joint_gate ≥ 1`), остальные пока `planned`.
 
 ### С настоящей LLM (OpenRouter)
 
@@ -102,6 +114,7 @@ uv run expsys run --scenario ising_ground_state --llm openrouter --model <дру
 uv run pytest                    # ~20 с
 uv run ruff check . && uv run ruff format --check .
 uv run mypy                      # strict
+MYPYPATH=src uv run mypy --strict scripts/tm_protocol_report.py   # scripts/ вне files mypy
 EXPSYS_RUN_LIVE=1 uv run pytest -m live   # реальный OpenRouter (нужен ключ, платно)
 ```
 
