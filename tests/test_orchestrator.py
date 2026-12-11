@@ -69,6 +69,7 @@ def test_all_scenarios_load(settings: Settings) -> None:
         "two_foci_coupling",
         "runner_out_of_range",
         "low_signal_diagnostics",
+        "tm_single_point_lab_protocol",
     } <= names
     with pytest.raises(ScenarioError, match="known"):
         load_scenario(settings.scenarios_dir, "nope")
@@ -150,6 +151,23 @@ def test_tm_calibration_focusing(settings: Settings, kb: KnowledgePack, tmp_path
     values = metrics.values
     assert values["enhancement_ratio"] >= 0.6
     assert values["tm_correlation"] > 0.9
+
+
+def test_tm_single_point_lab_protocol(
+    settings: Settings, kb: KnowledgePack, tmp_path: Path
+) -> None:
+    """The joint gate catches noise outliers that r misses; averaging more frames fixes it."""
+    state = _run("tm_single_point_lab_protocol", settings, kb, tmp_path).state
+    assert state.status is ExperimentStatus.DONE, state.errors
+    first, second = state.history
+    assert first.analysis is not None and first.analysis.decision is Decision.REPLAN
+    assert first.metrics is not None and second.metrics is not None
+    before, after = first.metrics.values, second.metrics.values
+    assert before["correlation_gate"] == 1.0 and before["joint_gate"] == 0.0
+    assert before["saturation_fraction"] == 0.0  # the flags are noise, not clipping
+    assert after["joint_gate"] == 1.0 and second.metrics.all_criteria_met
+    assert after["tm_correlation"] > 0.99  # simulation truth: T recovered up to row phase
+    assert 0.5 < after["tm_local_power"] < 1.0  # thin medium, generator off: mostly local
 
 
 def test_two_foci_coupling(settings: Settings, kb: KnowledgePack, tmp_path: Path) -> None:
