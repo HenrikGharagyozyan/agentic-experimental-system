@@ -1,0 +1,237 @@
+# Catalog of experiment (task) types. The Scientist chooses `task_type` from here.
+#
+# Data, not code: add a type here, no code change needed. A type outside the catalog is
+# still allowed, but the Scientist must then raise an open question about it.
+#
+# status:
+#   implemented     - runs end-to-end in our system now (today: simulation backend);
+#                     success criteria are computable from measurements alone.
+#   simulation_only - runs end-to-end, but success needs a ground truth only the
+#                     simulator has (e.g. the true transmission matrix).
+#   planned         - described, not runnable yet (no procedure / no metric in
+#                     scientific_core). Lab types come from docs/lab/experiments_overview.md
+#                     §7 (unpublished lab material; kept local, see .gitignore).
+#
+# success_criteria: ONLY metrics of scientific_core/catalog.py (checked by the loader).
+# lab_acceptance:   the lab's own rule as text; not checked in code.
+
+types:
+  # --- runnable now ------------------------------------------------------------------------
+  - type_id: ising_ground_state
+    title: Ising ground state with binary phase spins
+    goal: >-
+      Find the spin configuration that minimises H(sigma) = -(weighted intensity at chosen
+      camera modes) for binary SLM phases, and check it against the exact minimum.
+    status: implemented
+    inputs:
+      - number of spins and target camera modes
+      - reference transmission matrix of the medium (calibrated beforehand)
+      - optimiser settings (algorithm, iterations, replicas)
+    outputs:
+      - best spin configuration and its measured energy
+      - exact ground-state energy by brute force (N <= 20)
+    success_criteria:
+      - {metric: energy_gap, op: "<=", target: 0.01, description: "within 1% of the exact minimum"}
+    lab_acceptance: >-
+      Lab plan (no hardware result yet): 16 spins, fixed windows and weights; first verify
+      I(sigma) = ||A sigma + b||^2_W against all 65 536 configurations, then evaluate the
+      optimiser. Knowledge card lab_ising_plan.
+    sources:
+      - Delloye et al. 2023 (card ising_energy_from_intensity)
+      - docs/lab/experiments_overview.md §2.7, §7 row 6
+    notes:
+      - With the lab's bias b the energy has a local field term (card lab_ising_plan).
+
+  - type_id: tm_calibration_focusing
+    title: TM calibration followed by focusing
+    goal: >-
+      Retrieve the transmission matrix from intensity-only measurements (GGS) and use it to
+      focus light on target modes; the focusing enhancement relative to theory measures
+      how good the TM is.
+    status: implemented
+    inputs:
+      - number of SLM macro-pixels N and probe ratio gamma = L/N
+      - GGS variant (ggs_1, ggs_2, ggs_2_1)
+      - target mode(s)
+    outputs:
+      - retrieved TM, GGS iterations and converged fraction
+      - focusing enhancement and its theoretical value
+    success_criteria:
+      - {metric: enhancement_ratio, op: ">=", target: 0.6, description: "at least 60% of theory"}
+    sources:
+      - Huang et al. 2021 (cards ggs_transmission_matrix, focusing_enhancement)
+    notes:
+      - The lab does not use focusing to judge a TM; it uses blind intensity prediction
+        (see tm_single_point).
+
+  - type_id: cluster_coupling
+    title: Coupling between two target regions (replica overlap)
+    goal: >-
+      Compare how strongly two target regions are coupled through the medium (e.g. weak vs
+      strong interaction length) by the change of the replica overlap.
+    status: implemented
+    inputs:
+      - two sets of target modes
+      - number of replicas and optimisation runs
+    outputs:
+      - replica overlap per run and its change
+    success_criteria:
+      - {metric: replica_overlap_change, op: ">=", target: 0.2, description: "strong minus weak coupling"}
+    sources:
+      - Delloye et al. 2023 (cards replica_overlap, coupling_matrix_from_tm)
+
+  - type_id: tm_calibration_accuracy
+    title: Accuracy of TM retrieval against a known matrix
+    goal: >-
+      Check that the retrieval algorithm recovers a known transmission matrix (up to the
+      per-row phase) for a given probe budget, e.g. before trusting it on real data.
+    status: simulation_only
+    inputs:
+      - number of SLM macro-pixels N, probe ratio gamma, GGS variant
+    outputs:
+      - row correlation with the true TM, iterations, converged fraction
+    success_criteria:
+      - {metric: tm_correlation, op: ">=", target: 0.95}
+    sources:
+      - Huang et al. 2021 (cards ggs_transmission_matrix, tm_quality_metrics)
+    notes:
+      - Needs the true TM, so only the simulator can judge it.
+
+  # --- lab types (docs/lab/experiments_overview.md §7), not runnable yet -------------------
+  - type_id: capture_registration_check
+    title: Registration and capture check
+    goal: >-
+      Prove that every accepted frame belongs to exactly one SLM command and that every
+      camera window sits on its SLM support (lab automation priority 1).
+    status: planned
+    inputs:
+      - SLM geometry, phase calibration (LUT), camera ROI
+      - fixed phase tags and A/B masks, trigger settings
+    outputs:
+      - window map overlaid on a real frame, tag localisation per control
+      - contrast, noise and clipping; frame-counter log per command
+    lab_acceptance: >-
+      Each accepted command matches exactly one counter increment; each window lies fully
+      on its support; tags localise all controls (e.g. 16/16, 96/96).
+    sources:
+      - docs/lab/experiments_overview.md §7 row 1
+      - knowledge card lab_capture_and_registration
+
+  - type_id: lc_cell_qualification
+    title: LC cell qualification and exposure profile at one voltage
+    goal: >-
+      Decide whether the LC cell is stationary enough at a voltage after a known history
+      to take a TM or RC run, and fix the exposure for that state.
+    status: planned
+    inputs:
+      - voltage, frequency, exact voltage history and dwell time
+      - fixed mask and reference bank
+    outputs:
+      - fixed-pattern r against first / last / previous frame over time
+      - SNR, brightness, clipping; selected exposure
+    lab_acceptance: >-
+      Decision by a stability window fixed in advance; on failure a saved
+      "qualification failed" result, never a silent retry.
+    sources:
+      - docs/lab/experiments_overview.md §7 row 2
+      - knowledge cards lcc_settling_and_history, lab_capture_and_registration
+    notes:
+      - snr and saturation_fraction exist in scientific_core, but the fixed-pattern
+        stability r does not yet.
+
+  - type_id: tm_single_point
+    title: TM retrieval at one LC cell state (lab protocol)
+    goal: >-
+      Retrieve T and the coherent bias b at one prepared cell state with the lab's
+      GGS-like fit, and accept it only on blind intensity prediction.
+    status: planned
+    inputs:
+      - basis (112x1 / square 16 / grouped 32 / fine 400), output windows
+      - code bank and seed, train / validation / blind split
+    outputs:
+      - raw frames, phase codes, T and b, predictions
+      - per-output blind r and residual flags, locality D or same-macro power
+    lab_acceptance: >-
+      On each blind set: mean r >= 0.90 and >= 90% of outputs with r >= 0.90 (correlation
+      gate); joint gate also requires no large residuals on >= 90% of outputs.
+    sources:
+      - docs/lab/experiments_overview.md §2.6, §7 row 3
+      - lab_reference/code/optical_rc/paper_tm_review.py
+      - data/lab/data/square_tm_20261112 (3 Vpp pass, 12 Vpp fail)
+      - knowledge card lab_tm_protocol
+    notes:
+      - Next branch feature/tm-protocol re-implements this fit and checks it on data/lab.
+
+  - type_id: tm_voltage_sweep
+    title: TM sweep over LC cell voltages
+    goal: >-
+      Map how the TM (locality D, blind quality) changes with voltage along a declared
+      monotone path, keeping completed and interrupted points apart.
+    status: planned
+    inputs:
+      - everything of tm_single_point
+      - voltage schedule, direction, dwell times, reset policy
+    outputs:
+      - one tm_single_point result per voltage, full attempt log
+      - D and blind quality versus voltage
+    lab_acceptance: >-
+      Every point judged by the chosen TM protocol; failed points kept as failed; points
+      above ~10 Vpp currently unreliable.
+    sources:
+      - docs/lab/experiments_overview.md §2.3, §2.6, §7 row 3
+      - knowledge card lcc_voltage_locality
+
+  - type_id: voltage_history_stability
+    title: Paired history and stability experiment
+    goal: >-
+      Separate the effect of voltage history from drift: approach the same voltage along
+      different paths with identical probes and independent preparations.
+    status: planned
+    inputs:
+      - pairs of monotone voltage paths to the same setpoint
+      - identical probes, number of independent preparations
+    outputs:
+      - within- and between-history r, brightness, actual dwell, drift
+    lab_acceptance: >-
+      Comparison at the level of preparations with an explicit number of repeats
+      (one run so far: 1.5 Vpp from below r 0.751 vs from above 0.927).
+    sources:
+      - docs/lab/experiments_overview.md §2.4, §7 row 4
+      - data/lab/data/voltage_history_retry02
+      - knowledge card lcc_settling_and_history
+
+  - type_id: optical_reservoir_computing
+    title: Physical optical reservoir computing with digital ablations (KS forecast)
+    goal: >-
+      Forecast Kuramoto-Sivashinsky chaos with the optical reservoir and find out whether
+      the camera adds information beyond the same digital history.
+    status: planned
+    inputs:
+      - frozen KS trajectory, splits and forecast starts
+      - geometry, voltage, feedback gain, frame mode, readout candidates
+      - digital-history baselines on the same starts
+    outputs:
+      - accepted states, exact masks, reference / replay frames
+      - truth vs forecast, error over the first 43 and all 130 (or 300) steps
+    lab_acceptance: >-
+      Accurate prefix (steps until NRMSE > 0.4) and windowed errors compared on the same
+      starts with baselines; model choice made before the final test.
+    sources:
+      - docs/lab/experiments_overview.md §2.5, §2.7, §7 row 5
+      - knowledge card optical_reservoir_computing
+
+  - type_id: scaling_and_alternative_tasks
+    title: Reservoir scaling and alternative tasks
+    goal: >-
+      Compare reservoir sizes at equal area or photon budget and run other tasks (memory,
+      NARMA10, known-object recovery, other chaotic systems) with fixed criteria.
+    status: planned
+    inputs:
+      - equal area or measured photon budget, independent tasks, fixed criteria
+    outputs:
+      - comparison protocol for size, memory or energy cost
+    lab_acceptance: >-
+      Criteria fixed before the run; costs of the whole chain (capture, transfer,
+      calibration, waits, training) included in any efficiency claim.
+    sources:
+      - docs/lab/experiments_overview.md §6.4-6.5, §7 row 6
