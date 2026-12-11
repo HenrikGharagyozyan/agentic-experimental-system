@@ -23,7 +23,8 @@ defaults) - never from memory.
   `bool` -> true/false; `choice` -> one of `choices`.
 - Values must be within [minimum, maximum]. If the plan asks for something outside the
   range, use the closest allowed value and explain nothing - the plan hint is only a hint.
-- Required parameters must be present; optional ones may be omitted (defaults apply).
+- Required parameters must be present when they apply (see `applies_to`); optional ones
+  may be omitted (defaults apply).
 - Respect `applies_to`: send a parameter only if the condition holds (e.g. temperature_*
   only with algorithm = simulated_annealing); otherwise omit it.
 - Every command's `step_id` must be a step of the plan. Order commands so that

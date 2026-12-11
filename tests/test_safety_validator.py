@@ -10,7 +10,7 @@ from experimental_system.devices import (
     all_accepted,
     check_value,
 )
-from experimental_system.schemas import CommandParam, DeviceCommand, ScalarValue
+from experimental_system.schemas import CommandParam, DeviceCommand, RegistryDocument, ScalarValue
 
 
 def _cmd(device: str, op: str, **params: tuple[ScalarValue, str | None]) -> DeviceCommand:
@@ -202,3 +202,55 @@ def test_noise_repeats_needs_at_least_five_frames(
     assert "diagnostic only, does not average or improve the measurement" in spec.description
     assert check_value(spec, 4, None)[0].code == "out_of_range"
     assert check_value(spec, 5, None) == []
+
+
+def _two_mode_validator() -> SafetyValidator:
+    """An operation with a required parameter that applies only to mode 'a'."""
+    operation = {
+        "name": "run",
+        "parameters": [
+            {
+                "name": "mode",
+                "kind": "choice",
+                "choices": ["a", "b"],
+                "required": False,
+                "default": "a",
+            },
+            {"name": "alpha", "kind": "float", "applies_to": {"mode": ["a"]}},
+        ],
+    }
+    device = {"device_id": "dev", "kind": "procedures", "operations": [operation]}
+    document = RegistryDocument.model_validate(
+        {"name": "t", "simulation_only": True, "devices": [device]}
+    )
+    return SafetyValidator(YamlDeviceRegistry(document))
+
+
+def test_required_parameter_is_required_only_where_it_applies() -> None:
+    validator = _two_mode_validator()
+    assert _codes(validator, _cmd("dev", "run")) == ["missing_parameter"]  # default mode a
+    assert _codes(validator, _cmd("dev", "run", mode=("a", None))) == ["missing_parameter"]
+    assert validator.validate(_cmd("dev", "run", mode=("b", None))).accepted
+    assert validator.validate(_cmd("dev", "run", alpha=(1.0, None))).accepted
+    both = _cmd("dev", "run", mode=("b", None), alpha=(1.0, None))
+    assert _codes(validator, both) == ["not_applicable"]
+
+
+def test_invalid_condition_value_is_reported_once() -> None:
+    """An unknown mode is out_of_range; alpha is not also blamed as not_applicable."""
+    command = _cmd("dev", "run", mode=("c", None), alpha=(1.0, None))
+    assert _codes(_two_mode_validator(), command) == ["out_of_range"]
+
+
+def _calibrate(**params: tuple[ScalarValue, str | None]) -> DeviceCommand:
+    return _cmd("procedures", "calibrate_transmission_matrix", **params)
+
+
+def test_calibration_parameters_belong_to_their_algorithm(validator: SafetyValidator) -> None:
+    lab = ("lab_multistart", None)
+    assert validator.validate(_calibrate(algorithm=lab)).accepted  # gamma is GGS-only
+    assert validator.validate(_calibrate(algorithm=lab, train_ratio=(48.0, None))).accepted
+    assert _codes(validator, _calibrate(algorithm=lab, gamma=(4.0, None))) == ["not_applicable"]
+    ggs = _calibrate(gamma=(4.0, None), train_ratio=(48.0, None))  # default algorithm ggs_2_1
+    assert _codes(validator, ggs) == ["not_applicable"]
+    assert _codes(validator, _calibrate()) == ["missing_parameter"]  # GGS still needs gamma

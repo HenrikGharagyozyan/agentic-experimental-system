@@ -1,0 +1,109 @@
+# Demo: the lab's TM protocol (tm_single_point) in simulation. N = M = 16 (4x4 SLM grid,
+# 4x4 camera modes), thin medium at one cell state (generator off), coherent background
+# b (amplitude 0.5 x RMS of T x). Acceptance = the lab's joint gate on both blind sets.
+# Iteration 1 averages 3 frames per mask: r is high, but shot-noise residual flags fail
+# the joint gate. The Analyst asks for 9 frames per mask; iteration 2 passes.
+name: tm_single_point_lab_protocol
+summary: "Lab TM protocol (N=M=16, background b): joint gate fails on noise flags, passes after averaging"
+task:
+  description: >-
+    Retrieve the transmission matrix and the coherent background of the scattering medium
+    at one cell state with the lab's protocol (coded masks, train / validation / two blind
+    sets, multistart fit). Accept it only as the lab does: blind intensity prediction must
+    pass the joint gate on both blind sets.
+  task_type_hint: tm_single_point
+max_iterations: 3
+world:
+  medium: thin
+  medium_seed: 3
+  noise_seed: 3
+  camera_grid_side: 4
+  initial_slm_grid_side: 4
+  background_amplitude: 0.5
+
+llm:
+  scientist:
+    - objective: >-
+        Retrieve T (M x N, N = M = 16) and the coherent background b from intensity-only
+        measurements with the lab's multistart fit, and accept the result only on blind
+        prediction (joint gate on both blind sets).
+      task_type: tm_single_point
+      math_model:
+        description: "Camera intensity of a linear medium plus a coherent background (lab model)."
+        equations:
+          - "I_m(c) = |sum_n t_mn exp(2 pi i c_n / 256) + b_m|^2"
+          - "W <- A^+ [sqrt(I) E / |E|], E = A W, A = [exp(2 pi i c / 256), 1]; 240 iterations, 4 starts"
+          - "joint gate: mean r >= 0.9 and >= 90% of modes with r >= 0.9 and no large residual, on both blind sets"
+        variables:
+          c: "8-bit phase codes of the N control pixels for one mask"
+          W: "(N + 1) x M coefficients: T transposed, background b in the last row"
+          r: "Pearson correlation of measured and predicted intensity per camera mode on blind masks"
+      parameters: {n_pixels: 16, n_modes: 16, train_masks: 768, validation_masks: 128, blind_masks: 192}
+      success_criteria:
+        - {metric: joint_gate, op: ">=", target: 1, description: "the lab's acceptance on both blind sets"}
+      assumptions:
+        - "The medium and the background are static during the calibration."
+      open_questions:
+        - "Lab questions 17/18 (fit details) are unanswered; the fit follows the lab's reference code."
+      citations:
+        - {card_id: lab_tm_protocol, note: "model with background, splits, gates"}
+        - {card_id: ggs_transmission_matrix, note: "intensity-only TM retrieval background"}
+
+  experiment:
+    - rationale: "Run the lab protocol with its default split and 3 frames per mask, as in the lab's raw data."
+      steps:
+        - {step_id: s1, action: prepare_light, description: "Laser on", devices: [sim_laser]}
+        - {step_id: s2, action: configure_slm, description: "4x4 macro-pixels (N = 16)", devices: [sim_slm], parameters: {grid_side: 4}}
+        - step_id: s3
+          action: calibrate
+          description: "Lab multistart TM fit with blind-set acceptance"
+          devices: [procedures, sim_slm, sim_camera]
+          parameters: {algorithm: lab_multistart, repeats_per_mask: 3}
+          depends_on: [s1, s2]
+    - rationale: >-
+        The analyst reports high blind r but a failed joint gate caused by residual flags
+        without saturation, i.e. measurement noise. Average more frames per mask.
+      steps:
+        - {step_id: s1, action: prepare_light, description: "Laser on", devices: [sim_laser]}
+        - {step_id: s2, action: configure_slm, description: "4x4 macro-pixels (N = 16)", devices: [sim_slm], parameters: {grid_side: 4}}
+        - step_id: s3
+          action: calibrate
+          description: "Lab multistart TM fit, 9 frames averaged per mask"
+          devices: [procedures, sim_slm, sim_camera]
+          parameters: {algorithm: lab_multistart, repeats_per_mask: 9}
+          depends_on: [s1, s2]
+
+  runner:
+    - commands:
+        - {step_id: s1, device_id: sim_laser, operation: set_power, parameters: {power: {value: 10.0, unit: mW}}}
+        - {step_id: s1, device_id: sim_laser, operation: set_emission, parameters: {enabled: {value: true}}}
+        - {step_id: s2, device_id: sim_slm, operation: configure, parameters: {grid_side: {value: 4}}}
+        - step_id: s3
+          device_id: procedures
+          operation: calibrate_transmission_matrix
+          parameters: {algorithm: {value: lab_multistart}, train_ratio: {value: 48.0}, n_validation: {value: 128}, n_blind: {value: 192}, repeats_per_mask: {value: 3}}
+    - commands:
+        - {step_id: s1, device_id: sim_laser, operation: set_power, parameters: {power: {value: 10.0, unit: mW}}}
+        - {step_id: s1, device_id: sim_laser, operation: set_emission, parameters: {enabled: {value: true}}}
+        - {step_id: s2, device_id: sim_slm, operation: configure, parameters: {grid_side: {value: 4}}}
+        - step_id: s3
+          device_id: procedures
+          operation: calibrate_transmission_matrix
+          parameters: {algorithm: {value: lab_multistart}, train_ratio: {value: 48.0}, n_validation: {value: 128}, n_blind: {value: 192}, repeats_per_mask: {value: 9}}
+
+  analyst:
+    - decision: REPLAN
+      rationale: >-
+        The correlation gate passes (blind r is high on both blind sets) but the joint gate
+        fails: some camera modes have large-residual flags. Saturation is zero, so the
+        outliers come from measurement noise, not clipping. Averaging more frames per mask
+        lowers the noise without changing the protocol.
+      anomalies: ["large-residual flags on blind samples without saturation"]
+      recommendations:
+        - "Average 9 frames per mask (repeats_per_mask = 9) and repeat the calibration."
+      referenced_metrics: [joint_gate, correlation_gate, blind_r_mean, saturation_fraction]
+      parameter_suggestions:
+        - {device_id: procedures, operation: calibrate_transmission_matrix, parameter: repeats_per_mask, value: 9, unit: null, reason: "shot-noise outliers fail the joint gate"}
+    - decision: DONE
+      rationale: "Both acceptance gates pass on both blind sets; the TM estimate is accepted as in the lab."
+      referenced_metrics: [joint_gate, correlation_gate, blind_r_mean, tm_local_power]

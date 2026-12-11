@@ -154,6 +154,8 @@ def test_lab_types_cite_lab_sources() -> None:
     for type_id in sorted(lab_types):
         found = catalog.get(type_id)
         assert found is not None
-        assert found.status == "planned", type_id  # no lab procedure is implemented yet
+        implemented = {"tm_single_point"}  # runs in simulation (lab_multistart)
+        expected = "implemented" if type_id in implemented else "planned"
+        assert found.status == expected, type_id
         assert found.lab_acceptance, type_id
         assert any(s.startswith("docs/lab/") for s in found.sources), type_id

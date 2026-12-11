@@ -97,7 +97,7 @@ types:
     notes:
       - Needs the true TM, so only the simulator can judge it.
 
-  # --- lab types (docs/lab/experiments_overview.md §7), not runnable yet -------------------
+  # --- lab types (docs/lab/experiments_overview.md §7); planned unless status says so ----
   - type_id: capture_registration_check
     title: Registration and capture check
     goal: >-
@@ -144,13 +144,15 @@ types:
     goal: >-
       Retrieve T and the coherent bias b at one prepared cell state with the lab's
       GGS-like fit, and accept it only on blind intensity prediction.
-    status: planned
+    status: implemented
     inputs:
       - basis (112x1 / square 16 / grouped 32 / fine 400), output windows
       - code bank and seed, train / validation / blind split
     outputs:
       - raw frames, phase codes, T and b, predictions
       - per-output blind r and residual flags, locality D or same-macro power
+    success_criteria:
+      - {metric: joint_gate, op: ">=", target: 1, description: "the lab's joint gate on both blind sets"}
     lab_acceptance: >-
       On each blind set: mean r >= 0.90 and >= 90% of outputs with r >= 0.90 (correlation
       gate); joint gate also requires no large residuals on >= 90% of outputs.
@@ -160,7 +162,10 @@ types:
       - data/lab/data/square_tm_20261112 (3 Vpp pass, 12 Vpp fail)
       - knowledge card lab_tm_protocol
     notes:
-      - Next branch feature/tm-protocol re-implements this fit and checks it on data/lab.
+      - Runs in simulation as calibrate_transmission_matrix with algorithm lab_multistart
+        (scenario tm_single_point_lab_protocol). The fit reproduces the lab's archived
+        fits on data/lab; basis choice and output windows are not modelled (one camera
+        mode per window, square basis only).
 
   - type_id: tm_voltage_sweep
     title: TM sweep over LC cell voltages
