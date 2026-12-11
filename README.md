@@ -113,8 +113,7 @@ uv run expsys run --scenario ising_ground_state --llm openrouter --model <дру
 ```bash
 uv run pytest                    # ~20 с
 uv run ruff check . && uv run ruff format --check .
-uv run mypy                      # strict
-MYPYPATH=src uv run mypy --strict scripts/tm_protocol_report.py   # scripts/ вне files mypy
+uv run mypy                      # strict (src, tests, scripts)
 EXPSYS_RUN_LIVE=1 uv run pytest -m live   # реальный OpenRouter (нужен ключ, платно)
 ```
 
