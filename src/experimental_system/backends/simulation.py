@@ -42,6 +42,7 @@ from experimental_system.schemas.execution import (
 )
 from experimental_system.scientific_core import geometry, optics, transmission
 from experimental_system.scientific_core import phase_retrieval as pr
+from experimental_system.scientific_core import tm_protocol as tp
 from experimental_system.scientific_core.types import (
     ComplexArray,
     CountsArray,
@@ -335,6 +336,16 @@ class SimulationBackend:
     # --- procedures --------------------------------------------------------------------------
 
     def _calibrate(self, step: str, p: dict[str, ScalarValue]) -> _Output:
+        algorithm = str(p["algorithm"])
+        if algorithm == "lab_multistart":
+            return self._calibrate_lab(step, p)
+        if algorithm not in pr.GGS_SCHEDULES:
+            raise ProcedureError(f"unknown calibration algorithm {algorithm!r}")
+        return self._calibrate_ggs(step, p, algorithm)
+
+    def _calibrate_ggs(
+        self, step: str, p: dict[str, ScalarValue], algorithm: pr.GGSAlgorithm
+    ) -> _Output:
         n = self.grid_side**2
         n_probes = max(n, round(float(p["gamma"]) * n))
         rng = np.random.default_rng(int(p["seed"]))
@@ -347,9 +358,6 @@ class SimulationBackend:
         frames = self._measure(probe_phases, exposure)
         self._require_signal(frames)
         amplitudes = np.sqrt(frames.astype(np.float64) / exposure)
-        algorithm = str(p["algorithm"])
-        if algorithm not in pr.GGS_SCHEDULES:
-            raise ProcedureError(f"unknown calibration algorithm {algorithm!r}")
         result = pr.generalized_gs(
             optics.phase_field(probe_phases),
             amplitudes,
@@ -357,8 +365,99 @@ class SimulationBackend:
             max_iterations=int(p["max_iterations"]),
             rng=rng,
         )
+        d = "procedures"
+        return self._calibration_output(
+            step,
+            p,
+            result.tm,
+            probe_phases,
+            frames,
+            exposure,
+            [
+                self._m(step, d, "calibration_iterations", float(sum(result.iterations))),
+                self._m(step, d, "calibration_converged_fraction", result.converged_fraction),
+            ],
+        )
+
+    def _calibrate_lab(self, step: str, p: dict[str, ScalarValue]) -> _Output:
+        """The lab's protocol (tm_protocol): coded masks, train/validation/two blind sets,
+        multistart fit with a background column. Intensities stay in camera counts, the
+        unit the lab fits (its flag floor of 3 counts depends on it)."""
+        n = self.grid_side**2
+        n_blind = int(p["n_blind"])
+        counts = tp.SplitCounts(
+            train=max(n + 1, round(float(p["train_ratio"]) * n)),
+            validation=int(p["n_validation"]),
+            blind_full=n_blind,
+            blind_half=n_blind,
+        )
+        seed = int(p["seed"])
+        codes = tp.split_codes(np.random.default_rng(seed), n, counts)
+        phases = codes.astype(np.float64) * (2 * np.pi / tp.PHASE_LEVELS)
+        exposure = self._auto_exposure(phases[:16]) if bool(p["auto_exposure"]) else self.exposure
+        repeats = int(p["repeats_per_mask"])
+        frames = self._measure(np.repeat(phases, repeats, axis=0), exposure)
+        self._require_signal(frames)
+        # The lab averages its repeats (raw_pixels.mean over repeats and window pixels).
+        observed = frames.reshape(len(phases), repeats, -1).mean(axis=1, dtype=np.float64)
+        design = tp.field(codes)
+        split = counts.slices()
+        train, validation = split["train"], split["validation"]
+        fit = tp.fit(
+            design[train],
+            observed[train],
+            design[validation],
+            observed[validation],
+            seed=seed,
+        )
+        d = "procedures"
+        save = self._store.save_array
+        extra = [
+            self._m(
+                step,
+                d,
+                "tm_codes",
+                float(codes.size),
+                data_ref=save(f"{step}_tm_codes", codes),
+            ),
+            self._m(
+                step,
+                d,
+                "tm_observed",
+                float(observed.size),
+                unit="counts",
+                data_ref=save(f"{step}_tm_observed", observed),
+            ),
+            self._m(
+                step,
+                d,
+                "tm_coefficients",
+                float(fit.coefficients.size),
+                data_ref=save(f"{step}_tm_coefficients", fit.coefficients),
+            ),
+            self._m(step, d, "tm_train_masks", float(counts.train)),
+            self._m(step, d, "tm_validation_masks", float(counts.validation)),
+            self._m(step, d, "tm_blind_masks", float(n_blind)),
+            self._m(step, d, "tm_repeats_per_mask", float(repeats)),
+            self._m(step, d, "calibration_iterations", float(tp.FIT_ITERATIONS * tp.N_STARTS)),
+        ]
+        # Our axes: T is (M, N); the lab's coefficients are (N + 1, M) with b in row N.
+        estimate = np.ascontiguousarray(fit.coefficients[:n].T)
+        return self._calibration_output(step, p, estimate, phases, frames, exposure, extra)
+
+    def _calibration_output(
+        self,
+        step: str,
+        p: dict[str, ScalarValue],
+        estimate: ComplexArray,
+        probe_phases: FloatArray,
+        frames: CountsArray,
+        exposure: float,
+        extra: list[Measurement],
+    ) -> _Output:
+        """Store the calibration and report what both algorithm families share."""
         self._calibration = _Calibration(
-            tm=result.tm, grid_side=self.grid_side, ell=self.interaction_length
+            tm=estimate, grid_side=self.grid_side, ell=self.interaction_length
         )
         repeats = self._measure(
             np.repeat(probe_phases[:1], int(p["noise_repeats"]), axis=0), exposure
@@ -366,21 +465,21 @@ class SimulationBackend:
         # Speckle has no target: judge the signal on the brightest 10% of modes (the grains
         # that set the dynamic range), consistently with the auto-exposure pre-scan.
         bright = np.argsort(repeats.mean(axis=0))[-max(1, repeats.shape[1] // 10) :]
-        est_ref = self._store.save_array(f"{step}_tm_estimate", result.tm)
+        est_ref = self._store.save_array(f"{step}_tm_estimate", estimate)
         true_ref = self._store.save_array(f"{step}_tm_reference", self.true_tm())
+        n_probes = len(probe_phases)  # masks; frames may hold several repeats of each
         d = "procedures"
         return _Output(
             [
-                self._m(step, d, "tm_estimate", float(result.tm.size), data_ref=est_ref),
-                self._m(step, d, "tm_reference", float(result.tm.size), data_ref=true_ref),
-                self._m(step, d, "calibration_iterations", float(sum(result.iterations))),
-                self._m(step, d, "calibration_converged_fraction", result.converged_fraction),
+                self._m(step, d, "tm_estimate", float(estimate.size), data_ref=est_ref),
+                self._m(step, d, "tm_reference", float(estimate.size), data_ref=true_ref),
+                *extra,
                 self._m(step, d, "calibration_probes", float(n_probes)),
-                self._m(step, d, "n_pixels", float(n)),
+                self._m(step, d, "n_pixels", float(self.grid_side**2)),
                 self._m(step, d, "exposure_used", exposure, unit="ms"),
                 self._m(step, d, "saturation_fraction", optics.saturation_fraction(frames)),
                 *self._noise_measurements(step, repeats, bright),
-                self._m(step, d, "n_frames", float(n_probes + len(repeats))),
+                self._m(step, d, "n_frames", float(len(frames) + len(repeats))),
             ]
         )
 

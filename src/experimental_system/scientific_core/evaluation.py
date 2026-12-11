@@ -101,10 +101,9 @@ def _ref(step: dict[str, Measurement], name: str) -> str:
 
 
 def _calibration_values(step: dict[str, Measurement], load: ArrayLoader) -> dict[str, float]:
-    out = {
-        "calibration_iterations": step["calibration_iterations"].value,
-        "calibration_converged_fraction": step["calibration_converged_fraction"].value,
-    }
+    out = {"calibration_iterations": step["calibration_iterations"].value}
+    if "calibration_converged_fraction" in step:  # GGS only: the lab fit has no stopping rule
+        out["calibration_converged_fraction"] = step["calibration_converged_fraction"].value
     if "tm_reference" in step:
         estimate = load(_ref(step, "tm_estimate"))
         truth = load(_ref(step, "tm_reference"))

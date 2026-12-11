@@ -253,3 +253,67 @@ def test_background_is_static_and_seeded(sim_registry: YamlDeviceRegistry, tmp_p
     assert not np.allclose(other.true_background(), b0)
     default, _ = _backend(sim_registry, tmp_path / "d")
     assert not default.true_background().any()
+
+
+def test_lab_multistart_calibration(sim_registry: YamlDeviceRegistry, tmp_path: Path) -> None:
+    """The lab protocol at lab sizes (N = M = 16) with a background: data_refs in both axes
+    conventions, T recovered up to each row's phase, and focusing still works after it."""
+    backend, store = _backend(
+        sim_registry, tmp_path, medium="thin", camera_grid_side=4, background_amplitude=0.5
+    )
+    result = backend.execute(
+        [
+            *LASER_ON,
+            cmd("sim_slm", "configure", grid_side=4),
+            cmd("procedures", "calibrate_transmission_matrix", algorithm="lab_multistart"),
+            cmd("procedures", "focus"),
+        ]
+    )
+    assert result.status is ExecutionStatus.SUCCESS, result.errors
+    by_name = {m.name: m for m in result.measurements}
+
+    def load(name: str) -> np.ndarray:
+        ref = by_name[name].data_ref
+        assert ref is not None
+        return store.load_array(ref)
+
+    masks = 768 + 128 + 2 * 192  # registry defaults = the lab's square protocol
+    assert load("tm_codes").shape == (masks, 16) and load("tm_codes").dtype == np.uint8
+    assert load("tm_observed").shape == (masks, 16)
+    coefficients = load("tm_coefficients")
+    assert coefficients.shape == (17, 16)  # (N + 1, M): lab axes, background in row N
+    np.testing.assert_array_equal(load("tm_estimate"), coefficients[:16].T)  # our (M, N)
+    assert by_name["tm_train_masks"].value == 768
+    assert by_name["tm_repeats_per_mask"].value == 3
+    assert by_name["calibration_probes"].value == masks
+    assert "calibration_converged_fraction" not in by_name  # GGS only
+    values = compute_values(result, store.load_array)
+    assert values["tm_correlation"] > 0.99
+    assert values["enhancement"] > 1.5  # focus uses the lab estimate (ell_min: near-local medium)
+    calibration_frames = 3 * masks + 8  # repeats per mask + noise_repeats
+    assert values["n_measurements"] > calibration_frames
+
+
+def test_lab_multistart_split_follows_registry_parameters(
+    sim_registry: YamlDeviceRegistry, tmp_path: Path
+) -> None:
+    backend, store = _backend(sim_registry, tmp_path, camera_grid_side=4)
+    result = backend.execute(
+        [
+            *LASER_ON,
+            cmd(
+                "procedures",
+                "calibrate_transmission_matrix",
+                algorithm="lab_multistart",
+                train_ratio=8.0,
+                n_validation=32,
+                n_blind=48,
+                repeats_per_mask=1,
+            ),
+        ]
+    )
+    assert result.status is ExecutionStatus.SUCCESS, result.errors
+    by_name = {m.name: m for m in result.measurements}
+    assert by_name["tm_train_masks"].value == 8 * 16
+    assert by_name["calibration_probes"].value == 8 * 16 + 32 + 2 * 48
+    assert by_name["n_frames"].value == 8 * 16 + 32 + 2 * 48 + 8

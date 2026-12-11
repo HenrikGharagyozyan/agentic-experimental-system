@@ -240,3 +240,17 @@ def test_invalid_condition_value_is_reported_once() -> None:
     """An unknown mode is out_of_range; alpha is not also blamed as not_applicable."""
     command = _cmd("dev", "run", mode=("c", None), alpha=(1.0, None))
     assert _codes(_two_mode_validator(), command) == ["out_of_range"]
+
+
+def _calibrate(**params: tuple[ScalarValue, str | None]) -> DeviceCommand:
+    return _cmd("procedures", "calibrate_transmission_matrix", **params)
+
+
+def test_calibration_parameters_belong_to_their_algorithm(validator: SafetyValidator) -> None:
+    lab = ("lab_multistart", None)
+    assert validator.validate(_calibrate(algorithm=lab)).accepted  # gamma is GGS-only
+    assert validator.validate(_calibrate(algorithm=lab, train_ratio=(48.0, None))).accepted
+    assert _codes(validator, _calibrate(algorithm=lab, gamma=(4.0, None))) == ["not_applicable"]
+    ggs = _calibrate(gamma=(4.0, None), train_ratio=(48.0, None))  # default algorithm ggs_2_1
+    assert _codes(validator, ggs) == ["not_applicable"]
+    assert _codes(validator, _calibrate()) == ["missing_parameter"]  # GGS still needs gamma
