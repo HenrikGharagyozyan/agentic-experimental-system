@@ -1,4 +1,4 @@
-"""Experiment type catalog: schema rules and the YAML loader."""
+"""Experiment type catalog: schema rules, YAML loader, the repository catalog."""
 
 from pathlib import Path
 from typing import Any
@@ -11,6 +11,7 @@ from experimental_system.experiment_types import (
     load_experiment_types,
     parse_experiment_types,
 )
+from experimental_system.scenarios import load_scenario
 from experimental_system.schemas import ExperimentType, ExperimentTypeCatalog
 
 
@@ -112,3 +113,47 @@ def test_load_from_file(tmp_path: Path) -> None:
     path = tmp_path / "types.yaml"
     path.write_text(TOY_YAML, encoding="utf-8")
     assert load_experiment_types(path).ids == {"toy_type", "toy_planned"}
+
+
+# --- the repository catalog ---------------------------------------------------------------
+
+REPO = Path(__file__).resolve().parents[1]
+CATALOG = REPO / "configs" / "experiment_types.yaml"
+
+
+def test_repository_catalog_is_valid() -> None:
+    catalog = load_experiment_types(CATALOG)  # schema + metrics known to scientific_core
+    statuses = {t.status for t in catalog.types}
+    assert statuses == {"implemented", "simulation_only", "planned"}
+
+
+def test_scenario_task_types_are_in_the_catalog() -> None:
+    """Every task_type a scenario hints at or scripts for the Scientist is a catalog type."""
+    catalog = load_experiment_types(CATALOG)
+    for path in sorted((REPO / "configs" / "scenarios").glob("*.yaml")):
+        scenario = load_scenario(path.parent, path.stem)
+        used: set[str] = {str(a["task_type"]) for a in scenario.llm.get("scientist", [])}
+        if scenario.task.task_type_hint is not None:
+            used.add(scenario.task.task_type_hint)
+        assert used <= catalog.ids, f"{path.name}: {sorted(used - catalog.ids)}"
+
+
+def test_lab_types_cite_lab_sources() -> None:
+    """Types derived from the lab report point to it (the material itself stays local)."""
+    catalog = load_experiment_types(CATALOG)
+    lab_types = {
+        "capture_registration_check",
+        "lc_cell_qualification",
+        "tm_single_point",
+        "tm_voltage_sweep",
+        "voltage_history_stability",
+        "optical_reservoir_computing",
+        "scaling_and_alternative_tasks",
+    }
+    assert lab_types <= catalog.ids
+    for type_id in sorted(lab_types):
+        found = catalog.get(type_id)
+        assert found is not None
+        assert found.status == "planned", type_id  # no lab procedure is implemented yet
+        assert found.lab_acceptance, type_id
+        assert any(s.startswith("docs/lab/") for s in found.sources), type_id
