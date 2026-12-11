@@ -234,3 +234,9 @@ def test_required_parameter_is_required_only_where_it_applies() -> None:
     assert validator.validate(_cmd("dev", "run", alpha=(1.0, None))).accepted
     both = _cmd("dev", "run", mode=("b", None), alpha=(1.0, None))
     assert _codes(validator, both) == ["not_applicable"]
+
+
+def test_invalid_condition_value_is_reported_once() -> None:
+    """An unknown mode is out_of_range; alpha is not also blamed as not_applicable."""
+    command = _cmd("dev", "run", mode=("c", None), alpha=(1.0, None))
+    assert _codes(_two_mode_validator(), command) == ["out_of_range"]

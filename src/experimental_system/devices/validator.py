@@ -79,12 +79,14 @@ def check_applicability(
     if spec is None:
         return None
     for condition, allowed in spec.applies_to.items():
+        condition_spec = operation.parameter(condition)
         actual = given.get(condition)
         if actual is None:
-            condition_spec = operation.parameter(condition)
             actual = condition_spec.default if condition_spec else None
         if actual is None:
             continue  # the missing condition parameter is reported on its own
+        if condition_spec is not None and actual not in (condition_spec.choices or []):
+            continue  # so is an invalid condition value (out_of_range)
         if actual not in allowed:
             return Violation(
                 code="not_applicable",
