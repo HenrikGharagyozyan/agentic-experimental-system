@@ -82,6 +82,14 @@ def test_prompts_exist() -> None:
         assert "# Role" in load_prompt(name)
 
 
+def test_scientist_prompt_explains_the_experiment_type_catalog() -> None:
+    prompt = load_prompt("scientist")
+    for word in ("`experiment_types`", "`implemented`", "`simulation_only`", "`planned`"):
+        assert word in prompt
+    assert "lab_acceptance" in prompt and "open question that" in prompt
+    assert "tagged `lab`" in prompt  # lab cards are physics, not device settings
+
+
 def test_analyst_prompt_signal_diagnostics_use_catalog_names() -> None:
     from experimental_system.scientific_core.catalog import METRICS
 
