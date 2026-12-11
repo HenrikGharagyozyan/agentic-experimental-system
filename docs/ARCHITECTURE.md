@@ -84,7 +84,9 @@ TaskRequest
 совпадение), диапазон (включительно, NaN/inf отклоняются) и **применимость**
 (`not_applicable`: параметр с `applies_to: {algorithm: [simulated_annealing]}` нельзя
 передать вместе с `algorithm = batch_flip`; значение условия берётся из команды, иначе из
-default реестра). Никогда не исправляет
+default реестра). «Обязательный» значит «обязательный там, где применим»: `gamma` нужен
+GGS, но не `lab_multistart`. Недопустимое значение самого условия даёт одно
+`out_of_range`, без лишних `not_applicable` у зависимых параметров. Никогда не исправляет
 значение: «вне диапазона» = отказ + сообщение Runner'у. Вызывается оркестратором перед
 `execute()`; hardware backend в будущем обязан вызывать его повторно сам.
 
@@ -99,6 +101,7 @@ default реестра). Никогда не исправляет
 | `ising.py` | `J_ij = Re Σ_{m∈S} t_mi·conj(t_mj)`, `H = −Σ_{m∈S} I_m = −σᵀJσ`, перебор N ≤ 20, overlap |
 | `metrics.py` | корреляция строк T, enhancement и его теория, плато |
 | `phase_retrieval.py` | GGS 1/2/2-1 (калибровка T по интенсивностям), GS/SPR/GS-через-T за общим `Propagator` |
+| `tm_protocol.py` | протокол TM лаборатории: коды → `A = [exp(2πic/256), 1]`, split train/validation/blind_full/blind_half, multistart fit с фоном `b` (240 итераций, 4 старта, выбор по validation MSE), флаги остатков, correlation и joint gate, локальность. Оси лаборатории: коэффициенты `(N+1, M)`, наша `T = coefficients[:N].T` |
 
 Ключевая модель: `E_in,i = exp(iφ_i)`, `E_out = T·E_in`, `I_m = |E_out,m|²`. Камера видит
 только интенсивность (8 бит), поэтому T приходится восстанавливать алгоритмом (этап 3).
@@ -119,21 +122,27 @@ default реестра). Никогда не исправляет
   Выбирается сценарием, как физический рассеиватель в лаборатории.
 - Устройства хранят состояние (лазер вкл/мощность, сетка SLM, генератор, экспозиция).
 - Процедуры (виртуальное устройство `procedures`) крутят быстрый цикл:
-  - `calibrate_transmission_matrix`: L = γN случайных масок → кадры → `|E| = √(counts/ms)`
-    → GGS → `T̂` (в `arrays/`);
+  - `calibrate_transmission_matrix`, алгоритм выбирается параметром реестра `algorithm`:
+    `ggs_*` — L = γN случайных масок → кадры → `|E| = √(counts/ms)` → GGS → `T̂`;
+    `lab_multistart` — протокол лаборатории (`tm_protocol`): train_ratio·N + validation +
+    два blind набора, `repeats_per_mask` кадров на маску усредняются, fit в счётах
+    камеры; в `arrays/` — коды, наблюдения, коэффициенты (оси лаборатории) и `T̂` (наши);
   - `run_ising_optimization`: оптимизатор из `optimization/` с objective = «счёт камеры в
     целевых модах»; реплики, траектории, опционально фазовый bias из `T̂`;
   - `focus`: маска фазового сопряжения (или GS через `T̂`), измерение фокуса и опорного
     спекла (HDR-экспозиция);
   - `capture`: один кадр.
 - Каждая команда **повторно проверяется Safety Validator'ом** внутри backend.
-- Гипотеза симуляции (явно помечена): напряжение генератора → длина взаимодействия ℓ
-  тонкой среды.
+- Гипотезы симуляции (явно помечены): напряжение генератора → длина взаимодействия ℓ
+  тонкой среды; статичный когерентный фон `b = background_amplitude·CN(0,1)` на моду
+  камеры (`E = T x + b`, по умолчанию 0), не зависящий от генератора.
 
 ### 4.7 Вычисление метрик (`scientific_core/evaluation.py`, `catalog.py`)
 `ExecutionResult` (скаляры + `data_ref`) → `Metrics`: числа считаются только здесь
 (энергия, gap к точному минимуму, overlap реплик, η и η/η_теор, корреляция T, плато,
-число кадров, насыщение, качество сигнала). Затем `evaluate_criteria` детерминированно проверяет критерии
+число кадров, насыщение, качество сигнала, а для `lab_multistart` — `blind_r_mean`,
+`blind_r90_fraction`, `correlation_gate`, `joint_gate` (худший из двух blind наборов:
+gate = 1, только если пройден на обоих) и локальность `tm_local_power` при M = N). Затем `evaluate_criteria` детерминированно проверяет критерии
 `metric op target`. `catalog.METRICS` — единый список имён: Scientist может ставить
 критерии только по ним.
 
@@ -224,9 +233,10 @@ configs/experiment_types.yaml ──parse_experiment_types──► ExperimentTy
   T); `planned` — описан, не запускается.
 - Сейчас: `ising_ground_state`, `tm_calibration_focusing`, `cluster_coupling`
   (implemented), `tm_calibration_accuracy` (simulation_only) и семь лабораторных типов из
-  §7 отчёта лаборатории (planned): проверка регистрации и захвата, квалификация ячейки,
-  TM одной точки, sweep TM по напряжению, опыт по истории, полный RC, масштаб и другие
-  задачи.
+  §7 отчёта лаборатории. Из них `tm_single_point` (TM одной точки) — implemented
+  (симуляция, критерий `joint_gate ≥ 1`). Остальные — planned: проверка регистрации и
+  захвата, квалификация ячейки, sweep TM по напряжению, опыт по истории, полный RC,
+  масштаб и другие задачи.
 - `success_criteria` — только метрики `scientific_core`; собственное правило
   лаборатории (blind r ≥ 0,90, accurate prefix…) хранится текстом в `lab_acceptance`,
   пока ядро его не считает.
@@ -318,20 +328,22 @@ CLI и e2e-тесты используют одну и ту же сборку.
 - Точный основной уровень — только для N ≤ 20; для больших N используются
   `plateau_fraction`, `replica_overlap`, `target_signal`.
 - Tool-calling режим LLM, DPR/MPR — `TODO(later)`.
-- Лабораторные типы экспериментов только описаны (`planned`): метрик TM лаборатории
-  (blind r, gate, TMDP) и RC (accurate prefix) в `scientific_core` пока нет; наш GGS не
-  имеет фона `b`, который подгоняет лаборатория.
+- Из лабораторных типов работает только `tm_single_point`, и только на квадратном базисе
+  с одной модой камеры на окно (базисы 112×1 / grouped / fine, окна 3×3 и lift
+  грубого решения не моделируются). Метрик RC (accurate prefix) в `scientific_core`
+  нет. GGS по-прежнему без фона `b`: при фоне выбирать `lab_multistart`.
+- Детали fit лаборатории (вопросы №17/№18) не подтверждены: повторяем эталон
+  `paper_tm_review.fit`.
 - Knowledge pack ограничен размером промпта; при росте базы знаний понадобится вернуть
   поиск (см. DEVLOG, «Как вернуть RAG»).
 - Оркестратор синхронный; approval — callback в CLI (для API понадобится `interrupt`).
 
 ## 8. Что дальше
 
-0. **`feature/tm-protocol`**: повторить алгоритм восстановления TM лаборатории
-   (`A = [X, 1]`, multistart, train/validation/blind, два gate) в `scientific_core` и
-   проверить на `data/lab` (3 Vpp проходит, 12 Vpp проваливается). План —
-   `docs/lab/TM_PROTOCOL_NOTES.md`, §9. Затем добавить метрики, чтобы `tm_single_point`
-   стал `implemented`.
+0. **Следующий лабораторный тип** — `tm_voltage_sweep`: серия `tm_single_point` по
+   напряжениям генератора с метриками `joint_gate` и `tm_local_power` на каждой точке
+   (сейчас каждая итерация даёт одну точку). Отчёт о совпадении с данными лаборатории —
+   `uv run python scripts/tm_protocol_report.py` (печатает только агрегаты).
 
 1. **Digital twin**: `SimulationWorld` → параметры, откалиброванные по реальной установке
    (LUT SLM, шум и битность камеры, дрейф T, задержки триггера), тот же интерфейс backend.
