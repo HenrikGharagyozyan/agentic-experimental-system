@@ -5,7 +5,7 @@ LLM-агент Scientist получает в системном промпте �
 знаний (поиска по статьям нет). Агент цитирует карточки по `card_id`; числа он не
 считает — все расчёты делает детерминированный код (`scientific_core`).
 
-- Карточек: 9; размер: 17788 символов; sha256: `8b66933b2e8767def7cea111c83bf7fa923ccd58037f80671e4c505aceeedcec`
+- Карточек: 10; размер: 20871 символов; sha256: `6c20c509cf3e47361d4c66afba10b858cc80cc073caf0cf4310dcfbdcbbc7f59`
 - Источники: `data/knowledge/cards/*.md`; первоисточники — три статьи в `data/papers/`
   (Delloye et al. 2023; Huang et al. 2021; Zhao & Chi 2020).
 - Перегенерировать: `uv run expsys knowledge` (тест `test_review_document_is_up_to_date`
@@ -30,7 +30,7 @@ LLM-агент Scientist получает в системном промпте �
 <!-- BEGIN VERBATIM KNOWLEDGE PACK -->
 # Knowledge pack
 
-The 9 knowledge cards below are your ONLY scientific references (human-curated summaries of the papers, with equation/section references, and of unpublished results of our partner lab). Cite the cards you rely on by their `card_id` in `citations`; never cite anything else. Lines marked 'Discrepancy' or 'Note' explain where our convention differs from the printed paper or where the lab practice differs from the literature. Cards tagged `lab` report past lab runs: their numbers are historical observations, not allowed device settings or ranges (device facts come only from the device registry).
+The 10 knowledge cards below are your ONLY scientific references (human-curated summaries of the papers, with equation/section references, and of unpublished results of our partner lab). Cite the cards you rely on by their `card_id` in `citations`; never cite anything else. Lines marked 'Discrepancy' or 'Note' explain where our convention differs from the printed paper or where the lab practice differs from the literature. Cards tagged `lab` report past lab runs: their numbers are historical observations, not allowed device settings or ranges (device facts come only from the device registry).
 
 ---
 
@@ -256,6 +256,51 @@ t, J_ij = Re(t_i conj(t_j)) = Re(t_i)Re(t_j) + Im(t_i)Im(t_j), a coupling matrix
 t, not a uniform magnetization; with the phase bias computed from T (card
 coupling_matrix_from_tm) the ground state becomes a magnetized region. Two target modes
 give two regions whose overlap couples them (card replica_overlap).
+
+---
+
+## Card `lcc_voltage_locality` — LC cell: voltage-controlled locality of the TM (diagonal power fraction D), hysteresis, unreliable fits above ~10 Vpp
+
+Source: PhotonicsAI lab (YSU), unpublished lab results: docs/lab/experiments_overview.md §2.3, §2.6, §4; data/lab/data/summary_tables/ (tmdp_23_voltage_six_run_summary.csv, summary.json); data/lab/data/square_tm_20261112/*/quality.json
+Tags: lab, lc cell, voltage, locality, tmdp, hysteresis, transmission matrix
+
+Setup (lab): SLM phase masks pass through a separate liquid-crystal cell (LCC) driven by
+a sine voltage (CH1, 20 kHz, amplitude in Vpp) before the camera. Lab field model:
+E = H(V, q) x + b, where q is the preparation/history of the cell and b a coherent
+background field. The voltage changes how local the input -> output coupling is.
+
+Locality metric (4x4 "square" geometry: 16 SLM input rectangles, 16 camera 3x3 windows
+at the registered centres of the inputs; TM T with axes input x output):
+  D = mean_j ( |T[j,j]|^2 / sum_i |T[i,j]|^2 )      (TMDP, "TM diagonal power fraction")
+For 16 equal inputs (no locality) D = 1/16 = 0.0625; D -> 1 means each output sees only
+its own input. D describes the fitted coefficients only: it says nothing about absolute
+transmission, rank, memory or RC quality, and is meaningful only when the fit predicts
+held-out intensities well.
+
+Measured (Oct 2026, 4x4, 1.0 W, 512 fit + 128 held-out masks):
+- Ascending, selected runs (6 per voltage, 23 voltages): D ~ 0.07 for 0.3-1.0 Vpp,
+  0.15 at 1.1, rising to ~0.38 at 2.7-3.6, ~0.33 at 6, ~0.39 at 8, 0.57 at 10,
+  0.82 at 12 Vpp. The dip 3.6 -> 6 Vpp appeared in all six ascending series.
+- Descending, no selection (12 -> 0.3 Vpp, then OFF; 6 passes): D ~ 0.15-0.21 from OFF
+  to 8 Vpp, 0.84 at 10 and 0.86 at 12 Vpp.
+- So the same setpoint gives different D going up vs down (e.g. 1.0 Vpp: 0.07 up vs 0.19
+  down; 2.85 Vpp: 0.38 up vs 0.21 down). Note: this is consistent with hysteresis or a
+  long history dependence, but the lab has NOT separated it from drift, different
+  selection rules and different masks; the two series also ran on different days.
+- Nov 2026 matched square sweeps confirmed up/down differences at moderate voltages
+  (e.g. 2.85/4/6 Vpp: D up 0.60/0.48/0.53 vs down 0.52/0.33/0.23, with the blind
+  correlation gate passed both ways).
+
+High voltage (>= ~10 Vpp): TM fits are not reliable. 12 Nov ascending square run:
+3 Vpp passed both blind gates (mean blind r 0.965 / 0.975), 12 Vpp failed (0.299 /
+0.378, no output with r >= 0.90; fitted local power 0.19, October ascending D 0.82). In the
+17-18 Nov 8-12 Vpp sweeps (0.2 Vpp step) the correlation gate passed only 2/21 points up
+and 7/21 down; the lab concludes estimates above ~10 Vpp are unfit for firm conclusions.
+Suspected causes (open): registration, SLM LUT, grating phase-amplitude response, stray
+coherent light, scalar 3x3-window model, too weak phase excitation.
+
+Note: voltages are generator setpoints; the voltage actually across the cell (load,
+cable, DC offset) is unknown. Historical values, not allowed device ranges.
 
 ---
 
