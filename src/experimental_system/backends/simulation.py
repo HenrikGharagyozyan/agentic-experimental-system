@@ -116,7 +116,7 @@ class SimulationBackend:
         self.laser_power = 0.0
         self.grid_side = world.initial_slm_grid_side
         self.generator_amplitude = 0.0
-        self.generator_frequency = 1000.0
+        self.generator_frequency = 20000.0
         self.generator_on = False
         self.exposure = 1.0
         self._mask: FloatArray | None = None
@@ -206,6 +206,7 @@ class SimulationBackend:
             ("sim_slm", "configure"): self._slm_configure,
             ("sim_generator", "configure"): self._generator_configure,
             ("sim_generator", "set_output"): self._generator_output,
+            ("sim_generator", "set_voltage"): self._generator_set_voltage,
             ("sim_camera", "set_exposure"): self._camera_exposure,
             ("sim_camera", "capture"): self._camera_capture,
             ("procedures", "calibrate_transmission_matrix"): self._calibrate,
@@ -244,6 +245,13 @@ class SimulationBackend:
 
     def _generator_output(self, step: str, p: dict[str, ScalarValue]) -> _Output:
         self.generator_on = bool(p["enabled"])
+        self.advance(float(p["dwell"]))
+        return _Output([])
+
+    def _generator_set_voltage(self, step: str, p: dict[str, ScalarValue]) -> _Output:
+        self.generator_amplitude = float(p["amplitude"])
+        self.generator_on = True
+        self.advance(float(p["dwell"]))
         return _Output([])
 
     def _camera_exposure(self, step: str, p: dict[str, ScalarValue]) -> _Output:
@@ -733,7 +741,8 @@ class SimulationBackend:
         if device_id == "sim_generator":
             return (
                 f"output {'on' if self.generator_on else 'off'}, amplitude "
-                f"{self.generator_amplitude} V, frequency {self.generator_frequency} Hz"
+                f"{self.generator_amplitude} Vpp, frequency {self.generator_frequency} Hz, "
+                f"virtual clock {self.clock_s:.1f} s"
             )
         if device_id == "sim_camera":
             return f"exposure {self.exposure} ms, mono8"

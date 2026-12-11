@@ -38,20 +38,32 @@ devices:
   - device_id: sim_generator
     kind: generator
     description: >-
-      Simulated function generator driving the liquid-crystal scattering cell.
-      SIMULATION HYPOTHESIS: the output amplitude changes the interaction length of the
-      thin scattering medium (larger amplitude -> longer interaction length). It has no
-      effect on the thick (UTC) medium.
+      Simulated function generator (CH1, sine) driving the liquid-crystal cell. Values from
+      the lab's history, UNCONFIRMED on the instrument: CH1 sine, 20 kHz, 0.1-12 Vpp
+      (cards lcc_voltage_locality, lcc_settling_and_history). Output OFF is a different
+      cell state from 0.1 Vpp. Effect in the simulation depends on the world's medium:
+      utc - none; thin - SIMULATION HYPOTHESIS, larger amplitude -> longer interaction
+      length; lcc - phenomenological LCC twin fitted to the lab's data (locality vs
+      voltage with hysteresis, settling, drift). Waits (dwell) run on the simulation's
+      virtual clock.
     operations:
       - name: configure
-        description: "Set the drive signal."
+        description: "Set the drive signal (does not switch the output on, no wait)."
         parameters:
-          - {name: amplitude, kind: float, unit: V, minimum: 0.0, maximum: 10.0}
-          - {name: frequency, kind: float, unit: Hz, minimum: 100.0, maximum: 10000.0, required: false, default: 1000.0}
+          - {name: amplitude, kind: float, unit: Vpp, minimum: 0.1, maximum: 12.0}
+          - {name: frequency, kind: float, unit: Hz, minimum: 1000.0, maximum: 20000.0, required: false, default: 20000.0, description: "the lab used 20 kHz only; the twin is calibrated there and ignores the frequency"}
       - name: set_output
-        description: "Switch the generator output on or off (off = medium at its minimum interaction length)."
+        description: "Switch the generator output on or off, then wait dwell seconds."
         parameters:
           - {name: enabled, kind: bool}
+          - {name: dwell, kind: float, unit: s, minimum: 0.0, maximum: 3600.0, required: false, default: 0.0, description: "wait after switching (settling of the cell)"}
+      - name: set_voltage
+        description: >-
+          Set the amplitude, switch the output on and wait dwell seconds before anything
+          else is measured. The cell needs time to settle after every voltage change.
+        parameters:
+          - {name: amplitude, kind: float, unit: Vpp, minimum: 0.1, maximum: 12.0}
+          - {name: dwell, kind: float, unit: s, minimum: 0.0, maximum: 3600.0, required: false, default: 60.0, description: "wait after the change (the lab used 15-900 s; no validated settle time exists)"}
 
   - device_id: sim_camera
     kind: camera
