@@ -5,7 +5,7 @@ LLM-агент Scientist получает в системном промпте �
 знаний (поиска по статьям нет). Агент цитирует карточки по `card_id`; числа он не
 считает — все расчёты делает детерминированный код (`scientific_core`).
 
-- Карточек: 15; размер: 37116 символов; sha256: `733fc6d8439f7482ab81d9d80c4dd267f7f511eb34781bfbaced05bf6f6a35b5`
+- Карточек: 15; размер: 37841 символов; sha256: `2c2915936227fd64849d2ebf8069fec266e99d8f139e3c93bdbacd3526bb615e`
 - Источники: `data/knowledge/cards/*.md`. Первоисточники — три статьи в `data/papers/`
   (Delloye et al. 2023; Huang et al. 2021; Zhao & Chi 2020) и **неопубликованные
   материалы лаборатории** PhotonicsAI (ЕГУ): карточки с тегом `lab` и пометкой
@@ -39,7 +39,10 @@ LLM-агент Scientist получает в системном промпте �
    (`lcc_settling_and_history`).
 9. Описание алгоритма fit по коду `paper_tm_review.fit` (фон `b`, 240 итераций, 4 старта,
    выбор по validation MSE, два gate) и шесть пунктов *Discrepancy* против Huang
-   (`lab_tm_protocol`). Подробный разбор — `docs/lab/TM_PROTOCOL_NOTES.md`.
+   (`lab_tm_protocol`). Подробный разбор — `docs/lab/TM_PROTOCOL_NOTES.md`. Абзац
+   *Our checks* — **наши** результаты (воспроизведение fit лаборатории на её данных и
+   синтетика против GGS 2-1); проверить формулировку о том, что joint gate ловит
+   насыщение и выбросы, которые r не видит.
 10. Цепочка захвата, подбор экспозиции и регистрация по тегам; оговорка о радиусе
     speckle 9–13 px против окна 3×3 (`lab_capture_and_registration`).
 11. Схема RC «по Rafayelyan 2020» — пересказ лаборатории: самой статьи у нас нет
@@ -411,7 +414,17 @@ spectral start instead; (3) a fixed iteration count, no X_f vs X_{f-2} stopping 
 N = 400; (5) accuracy = blind intensity prediction r (works on hardware) instead of
 enhancement or row correlation with a known T; (6) axes input x output (Huang: X is
 output x input). Note: phase tags in the lab only check registration; no interferometric
-(Popoff-type) measurement. Note: our simulation's GGS has no b column yet.
+(Popoff-type) measurement.
+
+Our checks (scientific_core.tm_protocol = calibration algorithm lab_multistart): on the
+12 Nov square points our fit with the lab's seed reproduces its blind r, predictions and
+local power to ~1e-6 and the same gate verdicts (also in complex64). Synthetic truth at lab
+sizes (N = M = 16, 768 train): T and b recovered up to each output's phase (row
+correlation > 0.9999). On the same data GGS 2-1 (no b) matches it when b = 0 but drops to
+blind r ~0.84 / ~0.57 for |b| = 0.5 / 1 x RMS of T x and fails both gates. With few
+averaged frames, shot-noise or clipped (255) samples raise residual flags: the joint gate
+fails while r stays ~0.99 - it is the gate that sees saturation and outliers. Lab
+questions #17/#18 on the fit are still open; the reference code is followed.
 
 ---
 
