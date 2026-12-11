@@ -10,6 +10,12 @@ length ell of the thin scattering medium,
 when the generator output is on, and ell = ell_min when it is off. The thick (UTC) medium
 ignores the generator.
 
+SIMULATION HYPOTHESIS: the camera also sees a static coherent background b (M,) that does
+not pass through the SLM-controlled pixels (the lab fit models it as the extra "ones"
+column, TM_PROTOCOL_NOTES.md section 3): E = T x + b. b = background_amplitude * CN(0, 1)
+per camera mode, fixed by medium_seed and independent of the generator. The amplitude is in
+units of the RMS scattered field (every mode of T x has mean intensity ~1).
+
 Procedures run the fast inner loop here (thousands of SLM masks + camera frames) and
 return only scalars and data_refs. Metrics are computed later by
 ``scientific_core.evaluation``.
@@ -65,6 +71,7 @@ class SimulationWorld(Contract):
     ell_min: float = Field(default=0.6, gt=0)
     ell_max: float = Field(default=3.0, gt=0)
     amplitude_for_ell_max: float = Field(default=10.0, gt=0)
+    background_amplitude: float = Field(default=0.0, ge=0)
     offline_devices: list[str] = Field(default_factory=list)
 
 
@@ -277,10 +284,20 @@ class SimulationBackend:
             g, self.grid_side, self._world.camera_grid_side, ell
         )
 
+    def true_background(self) -> ComplexArray:
+        """Ground-truth coherent background b, shape (M,) (simulation only)."""
+        m = self._world.camera_grid_side**2
+        # Three-element seed: a stream separate from the (medium_seed, N) parts of T.
+        rng = np.random.default_rng([self._world.medium_seed, 0, m])
+        return self._world.background_amplitude * transmission.circular_gaussian((m, 1), rng)[:, 0]
+
     def _measure(self, phases: FloatArray, exposure: float) -> CountsArray:
         """Display masks (K, N) on the SLM, capture K frames (K, M)."""
         shown = optics.quantize_phases(phases, self._world.phase_levels)
-        light = optics.intensity(optics.propagate(self.true_tm(), optics.phase_field(shown)))
+        field = optics.propagate(self.true_tm(), optics.phase_field(shown))
+        if self._world.background_amplitude > 0:
+            field = field + self.true_background()[None, :]
+        light = optics.intensity(field)
         power = self.laser_power if self.laser_on else 0.0
         self.frames += shown.shape[0]
         self._mask = shown[-1]

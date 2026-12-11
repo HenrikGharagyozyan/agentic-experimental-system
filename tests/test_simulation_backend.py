@@ -10,6 +10,7 @@ from experimental_system.backends import ExecutionBackend
 from experimental_system.backends.simulation import SimulationBackend, SimulationWorld
 from experimental_system.devices import YamlDeviceRegistry
 from experimental_system.schemas import ExecutionStatus
+from experimental_system.scientific_core import optics
 from experimental_system.scientific_core.evaluation import compute_values
 from experimental_system.storage import RunStore
 from simhelpers import LASER_ON, cmd
@@ -211,3 +212,44 @@ def test_procedures_record_repeated_frames_for_noise(
     assert frames.shape == (5, 64) and frames.dtype == np.uint8
     assert len(store.load_array(modes_ref)) == expected_modes  # targets / brightest 10%
     assert np.std(frames.astype(float), axis=0).max() > 0  # noise is visible across repeats
+
+
+def test_coherent_background_adds_to_the_field(
+    sim_registry: YamlDeviceRegistry, tmp_path: Path
+) -> None:
+    """Noise-free camera: frames are exactly the counts of |T x + b|^2."""
+    backend, _ = _backend(
+        sim_registry,
+        tmp_path,
+        medium="thin",
+        background_amplitude=0.7,
+        read_noise=0.0,
+        shot_noise=0.0,
+    )
+    backend.execute(LASER_ON)
+    b = backend.true_background()
+    assert b.shape == (64,)  # default camera_grid_side 8
+    phases = np.random.default_rng(5).uniform(0, 2 * np.pi, (6, 16))
+    frames = backend._measure(phases, 0.5)
+    shown = optics.quantize_phases(phases, 256)
+    light = np.abs(optics.phase_field(shown) @ backend.true_tm().T + b) ** 2
+    expected = np.clip(np.round(2.0 * 10.0 * 0.5 * light), 0, 255)
+    np.testing.assert_array_equal(frames, expected)
+
+
+def test_background_is_static_and_seeded(sim_registry: YamlDeviceRegistry, tmp_path: Path) -> None:
+    backend, _ = _backend(sim_registry, tmp_path / "a", medium="thin", background_amplitude=0.5)
+    b0 = backend.true_background()
+    backend.execute(
+        [
+            cmd("sim_generator", "configure", amplitude=(5.0, "V")),
+            cmd("sim_generator", "set_output", enabled=True),
+        ]
+    )
+    np.testing.assert_array_equal(backend.true_background(), b0)  # generator does not touch b
+    twice, _ = _backend(sim_registry, tmp_path / "b", medium="thin", background_amplitude=1.0)
+    np.testing.assert_allclose(twice.true_background(), 2 * b0)
+    other, _ = _backend(sim_registry, tmp_path / "c", medium_seed=1, background_amplitude=0.5)
+    assert not np.allclose(other.true_background(), b0)
+    default, _ = _backend(sim_registry, tmp_path / "d")
+    assert not default.true_background().any()
