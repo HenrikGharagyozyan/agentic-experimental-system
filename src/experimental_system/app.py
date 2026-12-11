@@ -9,6 +9,7 @@ from pathlib import Path
 from experimental_system.backends.simulation import SimulationBackend, SimulationWorld
 from experimental_system.config import Settings
 from experimental_system.devices.yaml_registry import YamlDeviceRegistry
+from experimental_system.experiment_types import load_experiment_types
 from experimental_system.knowledge.cards import (
     CardDirectorySource,
     KnowledgePack,
@@ -19,6 +20,7 @@ from experimental_system.llm.tracking import CallBudget
 from experimental_system.orchestrator import Approver, Orchestrator, OrchestratorDeps
 from experimental_system.scenarios import Scenario
 from experimental_system.schemas.common import new_id, utc_now
+from experimental_system.schemas.experiment_types import ExperimentTypeCatalog
 from experimental_system.schemas.state import ExperimentState
 from experimental_system.schemas.task import TaskRequest
 from experimental_system.storage.run_store import RunStore
@@ -42,6 +44,11 @@ def knowledge_pack(settings: Settings) -> KnowledgePack:
     )
 
 
+def experiment_types(settings: Settings) -> ExperimentTypeCatalog:
+    """The experiment type catalog the Scientist chooses task_type from (validated)."""
+    return load_experiment_types(settings.experiment_types_path)
+
+
 def run_task(
     task: TaskRequest,
     *,
@@ -56,6 +63,7 @@ def run_task(
 ) -> RunResult:
     preflight(llm_kind, settings)
     knowledge = knowledge or knowledge_pack(settings)  # fails before a run dir exists
+    types = experiment_types(settings)  # likewise
     experiment_id = experiment_id or new_experiment_id()
     store = RunStore(runs_dir or settings.runs_dir, experiment_id)
     registry = YamlDeviceRegistry.from_file(settings.registry_path)
@@ -79,6 +87,7 @@ def run_task(
         OrchestratorDeps(
             llms=llms,
             knowledge=knowledge,
+            experiment_types=types,
             registry=registry,
             backend=backend,
             store=store,

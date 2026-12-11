@@ -5,9 +5,13 @@ LLM-агент Scientist получает в системном промпте �
 знаний (поиска по статьям нет). Агент цитирует карточки по `card_id`; числа он не
 считает — все расчёты делает детерминированный код (`scientific_core`).
 
-- Карточек: 9; размер: 17514 символов; sha256: `0840efd1e6fcc9a89bea52f8d93d10ad28a0900919aa5d0c8489641d9a298330`
-- Источники: `data/knowledge/cards/*.md`; первоисточники — три статьи в `data/papers/`
-  (Delloye et al. 2023; Huang et al. 2021; Zhao & Chi 2020).
+- Карточек: 15; размер: 37116 символов; sha256: `733fc6d8439f7482ab81d9d80c4dd267f7f511eb34781bfbaced05bf6f6a35b5`
+- Источники: `data/knowledge/cards/*.md`. Первоисточники — три статьи в `data/papers/`
+  (Delloye et al. 2023; Huang et al. 2021; Zhao & Chi 2020) и **неопубликованные
+  материалы лаборатории** PhotonicsAI (ЕГУ): карточки с тегом `lab` и пометкой
+  «unpublished lab results» в `source`. Сами материалы (`docs/lab/*.md`, `data/lab/`,
+  `lab_reference/`) лежат локально и в git не попадают; в карточках только пересказ
+  своими словами, короткие числа и пути к источникам.
 - Перегенерировать: `uv run expsys knowledge` (тест `test_review_document_is_up_to_date`
   падает, если этот файл расходится с карточками).
 
@@ -25,12 +29,34 @@ LLM-агент Scientist получает в системном промпте �
    фазовая (`gerchberg_saxton`).
 6. Утверждение о ранге ≤ 2 матрицы J для одной моды (`ising_energy_from_intensity`).
 
+**Лабораторные карточки (тег `lab`): что проверить физику или руководителю лаборатории**
+
+7. Определение локальности `D = mean_j(|T[j,j]|² / Σ_i |T[i,j]|²)` и его границы
+   применимости; формулировку «согласуется с гистерезисом, но не отделено от дрейфа и
+   отбора» (`lcc_voltage_locality`).
+8. Числа переходных процессов и стабильности, утверждение «OFF ≠ 0,1 Vpp» и исторический
+   reset; что времена выдержки — выбор протокола, а не проверенные значения
+   (`lcc_settling_and_history`).
+9. Описание алгоритма fit по коду `paper_tm_review.fit` (фон `b`, 240 итераций, 4 старта,
+   выбор по validation MSE, два gate) и шесть пунктов *Discrepancy* против Huang
+   (`lab_tm_protocol`). Подробный разбор — `docs/lab/TM_PROTOCOL_NOTES.md`.
+10. Цепочка захвата, подбор экспозиции и регистрация по тегам; оговорка о радиусе
+    speckle 9–13 px против окна 3×3 (`lab_capture_and_registration`).
+11. Схема RC «по Rafayelyan 2020» — пересказ лаборатории: самой статьи у нас нет
+    (*Note*). Итоги циклов 1–13 и формулировка главной открытой проблемы
+    (`optical_reservoir_computing`).
+12. **Наш вывод** (*Note, to be checked*): с фоном `b` энергия Изинга получает локальное
+    поле `h_i = 2 Re Σ_m w_m conj(b_m) T_mi` и теряет симметрию `σ → −σ`
+    (`lab_ising_plan`).
+13. Общее правило в шапке пакета: числа в лабораторных карточках — история прогонов, а
+    не допустимые настройки приборов (факты об устройствах — только из Device Registry).
+
 Ниже, после разделителя, — дословный текст пакета.
 
 <!-- BEGIN VERBATIM KNOWLEDGE PACK -->
 # Knowledge pack
 
-The 9 knowledge cards below are your ONLY scientific references (human-curated summaries of the papers, with equation/section references). Cite the cards you rely on by their `card_id` in `citations`; never cite anything else. Lines marked 'Discrepancy' or 'Note' explain where our convention differs from the printed paper.
+The 15 knowledge cards below are your ONLY scientific references (human-curated summaries of the papers, with equation/section references, and of unpublished results of our partner lab). Cite the cards you rely on by their `card_id` in `citations`; never cite anything else. Lines marked 'Discrepancy' or 'Note' explain where our convention differs from the printed paper or where the lab practice differs from the literature. Cards tagged `lab` report past lab runs: their numbers are historical observations, not allowed device settings or ranges (device facts come only from the device registry).
 
 ---
 
@@ -256,6 +282,281 @@ t, J_ij = Re(t_i conj(t_j)) = Re(t_i)Re(t_j) + Im(t_i)Im(t_j), a coupling matrix
 t, not a uniform magnetization; with the phase bias computed from T (card
 coupling_matrix_from_tm) the ground state becomes a magnetized region. Two target modes
 give two regions whose overlap couples them (card replica_overlap).
+
+---
+
+## Card `lab_capture_and_registration` — Lab capture chain and registration: mask -> trigger -> frame accounting, phase tags, 3x3 windows, exposure in ticks, clipping
+
+Source: PhotonicsAI lab (YSU), unpublished lab results: docs/lab/hardware_audit.md §3; docs/lab/experiments_overview.md §2.2-2.4, §2.6, §4; lab_reference/code/optical_rc/software_rig.py; lab_reference/code/optical_rc/paper_tm_acquire.py (exposure probe); data/lab/data/README.md
+Tags: lab, capture, trigger, registration, phase tags, exposure, clipping, data quality
+
+Every TM or RC sample is a triple (mask, trigger event, frame). A sample is valid only if
+the frame provably belongs to that mask; the lab treats this as the first thing to
+verify (automation priority 1: registration and capture check).
+
+Capture chain. Early runs: the SLM write emits a pulse to the camera's external input,
+the camera waits a programmed delay and integrates. Later runs (RC cycles, publication
+TMs): the SLM write is confirmed first (pulse disabled), the host waits a short settle
+(20 ms in RC, 30-60 ms in TM series), then fires a software trigger; a frame is accepted
+only if the camera frame counter rose by exactly one, else the camera is re-armed (up to
+3 attempts) with the same mask held. Counters, monotonic times and attempts are logged
+per frame. Diagnostics (26 Oct): 908 frames, one frame per SLM write, no retries.
+SLM optical settling matters: the A/B transition error fell from RMS 7.4-7.8 to 2.2-2.5
+gray levels when the exposure started 6-12 ms after the write instead of 0 ms.
+
+Exposure. The camera exposure ("shutter") is in SDK ticks; in one checked mode 2000 /
+6480 / 12960 ticks measured ~2.0 / 6.5 / 13.0 ms, but tick size and quantisation depend
+on the sensor mode. Note: camera gain, camera digital gain and the RC encoder gain are
+three different things. Publication TMs choose exposure per point with a probe on 12
+fixed masks: accept when the worst window has <= 0.2% values >= 254 DN and P99 <= 230 DN
+(raise exposure while P99 < 110); e.g. 6838 ticks at 3 Vpp vs 850 at 12 Vpp. Clipping is
+counted as values >= 254 DN (8-bit) and is a data-quality flag, never silently ignored.
+
+Registration. Outputs are 3x3 camera windows (mean of 9 pixels). Square geometry:
+windows at the registered geometric centres of the 16 SLM input rectangles; nested
+geometry: centres of 384 inner spots. The camera image is flipped relative to the SLM.
+Phase tags (add pi = +128 code to one control, compare with a baseline frame) localised
+16/16 squares and 96/96 + 16/16 spots at 12 Vpp; a retag uses 3 backgrounds x 4 phases
+per control. A tilt and crop error were found in nested geometry: median landmark error
+16.7 -> 8.6 px after correction. Exact replay needs the saved detector centres, ROI and
+phase codes. SLM carrier: alternating 0/128 columns added mod 256 on driven areas only.
+
+Note (lab caveats): speckle correlation radius was ~9-13 px, so a 3x3 window is not
+guaranteed to be one complex channel; brightness of the 16 areas differed 7.7x at
+12 Vpp, and adding +64 to the whole raster changed collected light by ~32% (LUT,
+polarisation, grating, diffraction orders or stray coherent light). A good tag and a bad
+blind TM fit are compatible: tags check addressing, not the scalar model.
+Historical values, not allowed device settings.
+
+---
+
+## Card `lab_ising_plan` — Lab plan for an Ising proof of concept: 16 binary-phase spins, energy check against brute force, then optimisation
+
+Source: PhotonicsAI lab (YSU), unpublished lab results (plan, no hardware result yet): docs/lab/experiments_overview.md §2.7 (Ising and object recovery), §5 (Delloye), §6.5, §7 row 6
+Tags: lab, ising, plan, brute force, binary phase, bias, local field
+
+Status: a plan only. The lab has no completed hardware Ising (or known-object recovery)
+benchmark; its main programme is reservoir computing (card optical_reservoir_computing).
+
+Planned proof of concept: 16 spins as binary phases (sigma_i = +-1, i.e. codes 0 / 128 of
+16 SLM control regions), camera windows and their weights w_m fixed in advance. First
+check that the measured weighted intensity follows the fitted model
+  I(sigma) = || A sigma + b ||^2_W = sum_m w_m | sum_i T_mi sigma_i + b_m |^2
+against a full digital enumeration of all 2^16 = 65 536 configurations, and only then
+evaluate an optimisation algorithm on the bench. The same "verify the energy functional
+first, then optimise" order is planned for known-object recovery (compare with digital
+reconstruction).
+
+Relation to Delloye et al. 2023 (card coupling_matrix_from_tm): there the coupling is
+shaped by geometry and the diffuser; the lab proposes to measure the coupling kernel of
+its voltage-tunable LC cell and the energy functional separately. The voltage-dependent
+locality (card lcc_voltage_locality) is the candidate knob for short- vs long-range
+coupling. Note: the TM must pass the lab's blind gates (card lab_tm_protocol) in the
+same prepared cell state (card lcc_settling_and_history) before its J is trusted.
+
+Note (our derivation, to be checked): with the lab's bias b the energy H = -I(sigma) is
+an Ising model WITH a local field,
+  H = - sum_{i,j} J_ij sigma_i sigma_j - sum_i h_i sigma_i - const,
+  J_ij = Re sum_m w_m T_mi conj(T_mj),   h_i = 2 Re sum_m w_m conj(b_m) T_mi,
+  const = sum_m w_m |b_m|^2,
+so a non-zero b breaks the sigma -> -sigma symmetry (the double degeneracy in card
+ising_energy_from_intensity holds only for b = 0). The lab's b is a coherent background
+field, not the SLM phase bias phi_bias of card coupling_matrix_from_tm. With N = 16 the exact ground state is cheap to enumerate (our brute-force
+metrics cover N <= 20).
+
+---
+
+## Card `lab_tm_protocol` — Lab TM retrieval protocol: GGS-like fit with a coherent bias b, multistart, train/validation/blind split and blind-r acceptance gates
+
+Source: PhotonicsAI lab (YSU), unpublished lab results: lab_reference/code/optical_rc/paper_tm_review.py (fit, artifact_flags, evaluate), lab_reference/code/optical_rc/paper_tm_acquire.py (COUNTS, code ranges), lab_reference/code/TM_Retrieval_Codex/src/tm_retrieval/retrieval.py, lab_reference/code/TM_Retrieval_Codex/retrieve_4x4_tm.py; docs/lab/experiments_overview.md §2.1, §2.6; data/lab/data/README.md
+Tags: lab, transmission matrix, calibration, phase retrieval, ggs, bias, multistart, blind validation
+
+Inputs: L masks of uint8 codes c (one per SLM control region); code c -> phasor
+exp(2 pi i c / 256). Design matrix A = [X, 1] (L x (N+1)): the column of ones carries a
+constant complex field b per output (coherent background, NOT the camera dark level).
+Measured intensity I per output = mean over a 3x3 camera window and 3 repeated frames, in
+camera gray levels (DN). Each output is fitted independently (own phase gauge).
+
+Iteration (reference version, paper_tm_review.fit; all outputs as columns of W):
+  W <- pinv(A_train) [ sqrt(I_train) * exp(i arg(A_train W)) ],   240 iterations
+Prediction: I_hat = |A W|^2 (includes b). Rows 0..N-1 of W are T (axes input x output),
+row N is b. Four starts per output: lift of a coarser ("grouped") solution when
+available, a spectral start (25 power iterations of A^H diag(I/mean I) A), and random
+complex starts; the start with the lowest VALIDATION intensity MSE wins, per output.
+
+Split (fresh random codes per point): N = 16 or 32 controls -> 768 train / 128
+validation / 192 blind_full / 192 blind_half masks; N = 400 -> 3072/256/256/256.
+blind_half uses only codes 0-127 (half of the phase range) to test generalisation
+outside the training distribution. Blind sets are never used for any choice.
+
+Acceptance (per blind set, r = Pearson r of measured vs predicted intensity per output):
+- correlation gate: mean r >= 0.90 AND >= 90% of outputs with r >= 0.90;
+- joint gate: additionally >= 90% of outputs have r >= 0.90 AND no large residual, where
+  large = |res - median(res)| > max(6 * 1.4826 * MAD, 15% of the train P95-P5 span,
+  3 DN). Also stored: clipping (>= 254 DN), replay r of fixed reference masks taken
+  before/after, per-output local power from |T|^2 normalised over inputs (b excluded).
+Example: 12 Nov square 3 Vpp passed both gates on both blind sets; 12 Vpp failed.
+
+Earlier versions (Oct 2026): normalised I/255; 512 fit + 128 held-out; one or three
+random starts (seeds 11/23/37) x 300 iterations chosen by TRAINING amplitude residual;
+acceptance (tmdp series) mean held-out r >= 0.8 (r >= 0.6 per output to "qualify").
+Note: some series re-acquired a point up to 6 times and kept runs with good held-out r -
+a selection bias.
+
+Discrepancy with Huang et al. 2021 (card ggs_transmission_matrix): (1) the lab adds the
+bias column b, Huang's model E = P X^T has none; (2) only |E|^1 (= GGS 1 in Huang's
+terms), no GGS 2-1 exponent schedule; local optima are handled by multistart and a
+spectral start instead; (3) a fixed iteration count, no X_f vs X_{f-2} stopping rule;
+(4) heavily over-determined: L_train/N = 48 for N = 16 (Huang: gamma = 4-7), 7.7 for
+N = 400; (5) accuracy = blind intensity prediction r (works on hardware) instead of
+enhancement or row correlation with a known T; (6) axes input x output (Huang: X is
+output x input). Note: phase tags in the lab only check registration; no interferometric
+(Popoff-type) measurement. Note: our simulation's GGS has no b column yet.
+
+---
+
+## Card `lcc_settling_and_history` — LC cell: settling times, history dependence, OFF vs 0.1 Vpp, reset procedure, drift
+
+Source: PhotonicsAI lab (YSU), unpublished lab results: docs/lab/experiments_overview.md §2.2-2.5, §3 (glossary), §4, §6.1; data/lab/data/voltage_history_retry02/analysis.json; lab_reference/code/TM_Retrieval_Codex/platform_bridge/POLICY.json; lab_reference/code/optical_rc/settling_check.py
+Tags: lab, lc cell, settling, history, hysteresis, drift, stability, reset
+
+A voltage setpoint is not a state: the optical response of the LC cell depends on how
+and how long ago it got there (q in E = H(V, q) x + b). Every TM or RC measurement must
+record the voltage path and the dwell times, and judge stationarity by measurement.
+
+Transients (Oct 2026):
+- Switch 12 -> 0.1 Vpp: the mean signal in two consecutive frames fell from 155.5 to
+  1.03 gray, then 4.43 after 5 s and 16.38 after 300 s (first frame partly saturated, so
+  no time constant can be fitted). A TM taken right after the switch was useless (mean
+  r 0.014) versus r 0.758 after 300 s.
+- After this history, OFF read 15.59 gray versus 10.66 for the initial OFF.
+- Fixed-pattern stability (one mask, ~2 frames/s, r = pixel correlation of frames):
+  OFF over 10 min r(first, last) 0.888 with mean brightness 8.02 -> 8.01; 1.5 Vpp reached
+  from below r 0.751 vs from above 0.927 within the 300 s dwell; between the two
+  histories at 1.5 Vpp r 0.574 at the start and 0.778 at the end. Order and time were not
+  counterbalanced (one run).
+- RC cycles: 8 Vpp after a 600 s dwell gave 99.8% of late frames with r >= 0.90, while
+  1 Vpp stayed unstable within 20 min; returning to 4 Vpp after 180 s gave a reference r
+  of only 0.231 (cycle 6). Between preparations even the same-macro power changed.
+
+Dwell practice that varied between campaigns: 15-30 s per ascending step (Oct),
+60 s per step in descending sweeps (120 s first), 300 s before publication TMs (300 s
+first / 60 s next in centred sweeps), 600-900 s in RC cycles. A lab script adds one extra
+180 s dwell when the 1-min fixed-pattern r falls below 0.5 at <= 1 Vpp and keeps both
+measurements. Note: there is no validated settle time; the lab itself treats each as a
+protocol choice.
+
+OFF vs 0.1 Vpp: "CH1 OFF" (output disabled) and 0.1 Vpp are different preparations with
+different responses; "no_generator" means the generator was not touched, not that the
+cell was undriven. Historical downward reset: 12 Vpp -> OFF -> 0.1 Vpp -> 5 s OFF -> ON ->
+60-120 s -> target. Note: in a monotone descending sweep such a reset changes the object
+being compared, so descending sweeps deliberately skip it.
+
+Illumination change (separate from voltage): after the light changed, the first frame
+(0.05 s) had 11-12% of the original brightness, > 90% recovered after 2.5-2.6 s. With
+constant light the global CV was 0.5-0.9% but 15-18% over the 16 windows: a stable mean
+brightness does not imply a stable per-window response.
+
+Open (lab): separate electrical history, illumination and drift (repeat identical
+voltage paths on different preparations/days; measure cell voltage, temperature, input
+and output optical power). Historical values, not allowed device settings.
+
+---
+
+## Card `lcc_voltage_locality` — LC cell: voltage-controlled locality of the TM (diagonal power fraction D), hysteresis, unreliable fits above ~10 Vpp
+
+Source: PhotonicsAI lab (YSU), unpublished lab results: docs/lab/experiments_overview.md §2.3, §2.6, §4; data/lab/data/summary_tables/ (tmdp_23_voltage_six_run_summary.csv, summary.json); data/lab/data/square_tm_20261112/*/quality.json
+Tags: lab, lc cell, voltage, locality, tmdp, hysteresis, transmission matrix
+
+Setup (lab): SLM phase masks pass through a separate liquid-crystal cell (LCC) driven by
+a sine voltage (CH1, 20 kHz, amplitude in Vpp) before the camera. Lab field model:
+E = H(V, q) x + b, where q is the preparation/history of the cell and b a coherent
+background field. The voltage changes how local the input -> output coupling is.
+
+Locality metric (4x4 "square" geometry: 16 SLM input rectangles, 16 camera 3x3 windows
+at the registered centres of the inputs; TM T with axes input x output):
+  D = mean_j ( |T[j,j]|^2 / sum_i |T[i,j]|^2 )      (TMDP, "TM diagonal power fraction")
+For 16 equal inputs (no locality) D = 1/16 = 0.0625; D -> 1 means each output sees only
+its own input. D describes the fitted coefficients only: it says nothing about absolute
+transmission, rank, memory or RC quality, and is meaningful only when the fit predicts
+held-out intensities well.
+
+Measured (Oct 2026, 4x4, 1.0 W, 512 fit + 128 held-out masks):
+- Ascending, selected runs (6 per voltage, 23 voltages): D ~ 0.07 for 0.3-1.0 Vpp,
+  0.15 at 1.1, rising to ~0.38 at 2.7-3.6, ~0.33 at 6, ~0.39 at 8, 0.57 at 10,
+  0.82 at 12 Vpp. The dip 3.6 -> 6 Vpp appeared in all six ascending series.
+- Descending, no selection (12 -> 0.3 Vpp, then OFF; 6 passes): D ~ 0.15-0.21 from OFF
+  to 8 Vpp, 0.84 at 10 and 0.86 at 12 Vpp.
+- So the same setpoint gives different D going up vs down (e.g. 1.0 Vpp: 0.07 up vs 0.19
+  down; 2.85 Vpp: 0.38 up vs 0.21 down). Note: this is consistent with hysteresis or a
+  long history dependence, but the lab has NOT separated it from drift, different
+  selection rules and different masks; the two series also ran on different days.
+- Nov 2026 matched square sweeps confirmed up/down differences at moderate voltages
+  (e.g. 2.85/4/6 Vpp: D up 0.60/0.48/0.53 vs down 0.52/0.33/0.23, with the blind
+  correlation gate passed both ways).
+
+High voltage (>= ~10 Vpp): TM fits are not reliable. 12 Nov ascending square run:
+3 Vpp passed both blind gates (mean blind r 0.965 / 0.975), 12 Vpp failed (0.299 /
+0.378, no output with r >= 0.90; fitted local power 0.19, October ascending D 0.82). In the
+17-18 Nov 8-12 Vpp sweeps (0.2 Vpp step) the correlation gate passed only 2/21 points up
+and 7/21 down; the lab concludes estimates above ~10 Vpp are unfit for firm conclusions.
+Suspected causes (open): registration, SLM LUT, grating phase-amplitude response, stray
+coherent light, scalar 3x3-window model, too weak phase excitation.
+
+Note: voltages are generator setpoints; the voltage actually across the cell (load,
+cable, DC offset) is unknown. Historical values, not allowed device ranges.
+
+---
+
+## Card `optical_reservoir_computing` — Optical reservoir computing on the lab bench (Kuramoto-Sivashinsky forecast): scheme, protocol, results of cycles 1-13, main open problem
+
+Source: PhotonicsAI lab (YSU), unpublished lab results: docs/lab/experiments_overview.md §1, §2.5, §2.7, §5, §6.3; lab_reference/code/optical_rc/core.py (ridge readout, encoding). Scheme after Rafayelyan et al., PRX 10, 041037 (2020) as summarised by the lab (paper not in data/papers)
+Tags: lab, reservoir computing, kuramoto-sivashinsky, forecasting, ridge, feedback, benchmark
+
+Main scientific question of the lab: can the LC-cell voltage and the spatial encoding
+give a reproducible optical reservoir coupling that improves forecasting of
+spatio-temporal chaos? Ising is only planned (card lab_ising_plan).
+
+Scheme (Rafayelyan et al. 2020, per the lab): the SLM phase encodes the current input
+u_t and the previous reservoir state; scattering mixes the fields; intensity detection
+is the nonlinearity; the PC feeds the measured state back to the SLM (digital
+recurrence); a linear readout is trained. The paper used up to 50 000 optical nodes on a
+KS benchmark. The lab adds the voltage-tunable LC cell. Note: we have not read the paper
+ourselves; its optics and diffuser must not be assumed for this bench.
+
+Lab protocol: KS task with 16 observations of a periodic KS field (64 grid points,
+length 22, step 0.25), chronological splits. Encoding: feedback phase g * pi * I / 255,
+input phase pi * u, wrapped mod 2 pi; typically 384 feedback spots + 16 input areas.
+Before a run: registration, exposure probe, repeat-frame check and dwell at the voltage;
+grouped TM on 32 command modes (fine TM: 400 codes). Then washout, teacher forcing,
+ridge readout on train only, model choice on validation, re-drive of the recorded input,
+then closed-loop autonomous forecast. Typical budget 200 washout / 3000 train / 600
+validation / 1000 test steps. Metrics: one-step NRMSE (normalised by the fixed train
+std), accurate prefix = steps until NRMSE first exceeds 0.4, errors over the first 43
+and all 130 (or 300) steps. Baselines on the same starts: persistence, linear, ESN,
+quadratic models with the same digital history.
+
+Results (Oct-Nov 2026, single trajectories, few preparations):
+- Cycle 1: best optical one-step NRMSE 0.096 vs persistence 0.052 and ESN-384 0.009.
+- Cycle 3 (8 Vpp, 600 s dwell): optical + input 0.032 vs input-only 0.053; prefixes
+  [23, 16, 21] vs [3, 7, 6].
+- Cycle 6: best optical mean prefix [9, 14, 37] (4 Vpp) vs digital quadratic-history
+  [72, 57, 104]; every forecast lost accuracy before leaving the valid range.
+- Cycle 9: 3-frame averaging lowered noise but gave 9 better / 8 worse / 1 tie.
+- Cycles 10-11: 2-8 Vpp gave longer mean prefixes than OFF (~18-22 vs ~13-14 steps);
+  8 beat 4 Vpp in prefix on three new trajectories, but not in all-130 NRMSE, and
+  digital history was stronger.
+- Cycle 12: 576 vs 384 spots at equal area - no stable gain.
+- Cycle 13: camera correction on top of identical digital history changed the accurate
+  prefix by -1.8 / +0.2 and -0.4 / 0 steps (4 / 8 Vpp); no reproducible camera gain.
+- Publication RC: monotone OFF->1->2->4->8 Vpp gave controlled 4 Vpp - OFF = +11.8 steps
+  (95% CI 6.6 to 17.0, 5 pairs), but the 4 Vpp vs OFF follow-up intervals all include 0.
+
+Main open problem: does the camera add information beyond the same digital history?
+Needed: matched response, gain, SNR and rate; IID-input memory tasks; separating PC
+feedback from any material memory of the cell; shorter time between training and
+autonomous starts. Note: a voltage effect on locality is established (card
+lcc_voltage_locality); an RC advantage over strong digital models is not.
 
 ---
 

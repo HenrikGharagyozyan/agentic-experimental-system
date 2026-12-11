@@ -12,6 +12,7 @@ from experimental_system.knowledge import (
     load_knowledge_pack,
     parse_card,
 )
+from experimental_system.schemas import KnowledgeCard
 
 REPO = Path(__file__).resolve().parents[1]
 CARDS = REPO / "data" / "knowledge" / "cards"
@@ -102,9 +103,57 @@ def test_repository_cards_form_a_valid_pack() -> None:
         "gerchberg_saxton",
     } <= ids
     for card in pack.cards:
+        if "lab" in card.tags:
+            continue  # checked in test_lab_cards_are_marked_unpublished
         assert any(name in card.source for name in ("Delloye", "Huang", "Zhao")), card.card_id
     assert "Discrepancy" in pack.text  # deviations from the printed papers are explicit
     assert len(pack.text) < 60_000
+
+
+LAB_SOURCE_ROOTS = ("docs/lab/", "data/lab/", "lab_reference/")
+
+
+def _lab_card_problems(card: KnowledgeCard) -> list[str]:
+    from_lab = any(root in card.source for root in LAB_SOURCE_ROOTS)
+    if "lab" not in card.tags and not from_lab:
+        return []  # a literature card
+    problems = []
+    if "lab" not in card.tags:
+        problems.append("lab source without the 'lab' tag")
+    if "unpublished lab results" not in card.source:
+        problems.append("source lacks the 'unpublished lab results' mark")
+    if not from_lab:
+        problems.append(f"source must cite a path under {LAB_SOURCE_ROOTS}")
+    return problems
+
+
+@pytest.mark.parametrize(
+    ("tags", "source", "expected"),
+    [
+        (["ising"], "Delloye et al. 2023, Eq. 1", []),
+        (["lab"], "docs/lab/experiments_overview.md §4 (unpublished lab results)", []),
+        (["lab"], "docs/lab/experiments_overview.md §4", ["unpublished"]),
+        (["lab"], "Lab notebook (unpublished lab results)", ["must cite a path"]),
+        (["lcc"], "data/lab/data/README.md (unpublished lab results)", ["'lab' tag"]),
+    ],
+)
+def test_lab_card_marking_rule(tags: list[str], source: str, expected: list[str]) -> None:
+    card = parse_card(
+        GOOD.replace("tags: [toy]", f"tags: {tags}").replace(
+            '"Someone et al. 2020, Eq. 3"', f'"{source}"'
+        )
+    )
+    problems = _lab_card_problems(card)
+    assert len(problems) == len(expected)
+    for problem, fragment in zip(problems, expected, strict=True):
+        assert fragment in problem
+
+
+def test_lab_cards_are_marked_unpublished() -> None:
+    """Cards from lab material say so and point to a source path (the material is not public)."""
+    pack = load_knowledge_pack(CardDirectorySource(CARDS), max_chars=60_000)
+    for card in pack.cards:
+        assert _lab_card_problems(card) == [], card.card_id
 
 
 def test_review_document_is_up_to_date() -> None:

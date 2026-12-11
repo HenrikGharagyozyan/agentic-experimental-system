@@ -30,6 +30,7 @@ from experimental_system.schemas import (
     SuccessCriterion,
     TaskRequest,
 )
+from experimental_system.schemas.experiment_types import ExperimentTypeCatalog
 from factories import make_execution, make_plan, make_report, make_spec
 
 PACK = build_knowledge_pack(
@@ -40,6 +41,28 @@ PACK = build_knowledge_pack(
 )
 REGISTRY = YamlDeviceRegistry.from_file(SIM_REGISTRY_PATH)
 TASK = TaskRequest(description="Find the optical ising ground state")
+TYPES = ExperimentTypeCatalog.model_validate(
+    {
+        "types": [
+            {
+                "type_id": "ising_ground_state",
+                "title": "Ising ground state",
+                "goal": "Minimise H",
+                "status": "implemented",
+                "inputs": ["n_spins"],
+                "sources": ["local/path.md"],
+                "success_criteria": [{"metric": "energy_gap", "op": "<=", "target": 0.01}],
+            },
+            {
+                "type_id": "tm_single_point",
+                "title": "Lab TM point",
+                "goal": "Retrieve T and b",
+                "status": "planned",
+                "lab_acceptance": "mean blind r >= 0.90",
+            },
+        ]
+    }
+)
 
 
 def _spec(**overrides: Any) -> dict[str, Any]:
@@ -59,6 +82,14 @@ def test_prompts_exist() -> None:
         assert "# Role" in load_prompt(name)
 
 
+def test_scientist_prompt_explains_the_experiment_type_catalog() -> None:
+    prompt = load_prompt("scientist")
+    for word in ("`experiment_types`", "`implemented`", "`simulation_only`", "`planned`"):
+        assert word in prompt
+    assert "lab_acceptance" in prompt and "open question that" in prompt
+    assert "tagged `lab`" in prompt  # lab cards are physics, not device settings
+
+
 def test_analyst_prompt_signal_diagnostics_use_catalog_names() -> None:
     from experimental_system.scientific_core.catalog import METRICS
 
@@ -70,13 +101,23 @@ def test_analyst_prompt_signal_diagnostics_use_catalog_names() -> None:
 
 def test_scientist_happy_path_pack_in_system_prompt_no_devices() -> None:
     llm = FakeLLM("scientist", [_spec()])
-    spec = run_scientist(llm, PACK, ScientistInput(task=TASK))
+    spec = run_scientist(llm, PACK, ScientistInput(task=TASK), experiment_types=TYPES)
     assert spec.task_type == "ising_ground_state"
     system, user = llm.calls[0][0].content, llm.calls[0][1].content
     assert system == scientist_system_prompt(PACK)
     assert system.endswith(PACK.text) and "Card `ggs`" in system
-    assert "available_metrics" in user and "knowledge" not in user
+    assert "available_metrics" in user and "# Knowledge pack" not in user
     assert "sim_laser" not in system + user and "device_id" not in system + user
+
+
+def test_scientist_payload_has_compact_experiment_types() -> None:
+    llm = FakeLLM("scientist", [_spec()])
+    run_scientist(llm, PACK, ScientistInput(task=TASK), experiment_types=TYPES)
+    user = llm.calls[0][1].content
+    assert '"experiment_types"' in user
+    assert "tm_single_point" in user and "mean blind r >= 0.90" in user and "planned" in user
+    # inputs/outputs/sources are for humans and planning agents, not for the Scientist
+    assert "local/path.md" not in user and '"inputs"' not in user
 
 
 def test_scientist_unknown_card_and_metric_are_retried() -> None:
@@ -85,26 +126,54 @@ def test_scientist_unknown_card_and_metric_are_retried() -> None:
         success_criteria=[{"metric": "happiness", "op": ">", "target": 1}],
     )
     llm = FakeLLM("scientist", [bad, _spec()])
-    spec = run_scientist(llm, PACK, ScientistInput(task=TASK))
+    spec = run_scientist(llm, PACK, ScientistInput(task=TASK), experiment_types=TYPES)
     assert spec.citations[0].card_id == "ising"
     feedback = llm.calls[1][-1].content
     assert "made_up" in feedback and "happiness" in feedback and "valid card ids" in feedback
 
 
+def test_scientist_new_task_type_needs_an_open_question() -> None:
+    new_type = _spec(task_type="speckle_memory_effect")
+    with_question = _spec(
+        task_type="speckle_memory_effect",
+        open_questions=["speckle_memory_effect is not in the catalog: no type covers it"],
+    )
+    llm = FakeLLM("scientist", [new_type, with_question])
+    spec = run_scientist(llm, PACK, ScientistInput(task=TASK), experiment_types=TYPES)
+    assert spec.task_type == "speckle_memory_effect"  # new types stay possible (data, not enum)
+    feedback = llm.calls[1][-1].content
+    assert "'speckle_memory_effect' is not in the experiment type catalog" in feedback
+    assert "ising_ground_state" in feedback and "tm_single_point" in feedback
+
+
+def test_scientist_catalog_types_need_no_open_question() -> None:
+    for type_id in ("ising_ground_state", "tm_single_point"):
+        llm = FakeLLM("scientist", [_spec(task_type=type_id)])
+        spec = run_scientist(llm, PACK, ScientistInput(task=TASK), experiment_types=TYPES)
+        assert spec.task_type == type_id and spec.open_questions == []
+
+
 def test_scientist_gives_up_without_citations() -> None:
     bad = _spec(citations=[])
     with pytest.raises(AgentError, match="scientist"):
-        run_scientist(FakeLLM("scientist", [bad, bad, bad]), PACK, ScientistInput(task=TASK))
+        run_scientist(
+            FakeLLM("scientist", [bad, bad, bad]),
+            PACK,
+            ScientistInput(task=TASK),
+            experiment_types=TYPES,
+        )
 
 
 def test_scientist_remodel_must_change_spec() -> None:
-    previous = run_scientist(FakeLLM("scientist", [_spec()]), PACK, ScientistInput(task=TASK))
+    previous = run_scientist(
+        FakeLLM("scientist", [_spec()]), PACK, ScientistInput(task=TASK), experiment_types=TYPES
+    )
     feedback = make_report().model_copy(
         update={"decision": Decision.REMODEL, "recommendations": ["reformulate"]}
     )
     llm = FakeLLM("scientist", [_spec(), _spec(objective="New objective")])
     inp = ScientistInput(task=TASK, previous_specification=previous, analyst_feedback=feedback)
-    assert run_scientist(llm, PACK, inp).objective == "New objective"
+    assert run_scientist(llm, PACK, inp, experiment_types=TYPES).objective == "New objective"
     assert "previous_specification" in llm.calls[0][1].content
 
 

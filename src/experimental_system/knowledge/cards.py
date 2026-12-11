@@ -130,10 +130,13 @@ def build_knowledge_pack(
     header = (
         "# Knowledge pack\n\n"
         f"The {len(ordered)} knowledge cards below are your ONLY scientific references "
-        "(human-curated summaries of the papers, with equation/section references). Cite "
-        "the cards you rely on by their `card_id` in `citations`; never cite anything else. "
-        "Lines marked 'Discrepancy' or 'Note' explain where our convention differs from "
-        "the printed paper."
+        "(human-curated summaries of the papers, with equation/section references, and of "
+        "unpublished results of our partner lab). Cite the cards you rely on by their "
+        "`card_id` in `citations`; never cite anything else. Lines marked 'Discrepancy' or "
+        "'Note' explain where our convention differs from the printed paper or where the "
+        "lab practice differs from the literature. Cards tagged `lab` report past lab runs: "
+        "their numbers are historical observations, not allowed device settings or ranges "
+        "(device facts come only from the device registry)."
     )
     text = "\n\n---\n\n".join([header, *(render_card(c) for c in ordered)]) + "\n"
     if len(text) > max_chars:
