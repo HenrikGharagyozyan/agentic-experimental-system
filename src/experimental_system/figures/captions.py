@@ -484,8 +484,10 @@ def registration(d: RegistrationData) -> FigureText:
         )
     if d.crop_half is not None:
         shown += (
-            f" Снизу — увеличенные фрагменты ±{d.crop_half} пикселей вокруг каждого окна в "
-            "одной шкале яркости."
+            f" Снизу — увеличенные фрагменты ±{d.crop_half} пикселей вокруг каждого окна; над "
+            f"фрагментом — номер окна и средний сигнал в окне ({d.unit}). Кадр и все фрагменты "
+            f"нарисованы в одной шкале яркости 0…{num(d.display_max)} {d.unit}, без "
+            "отдельной нормировки фрагментов."
         )
     read = (
         "Номер окна — индекс детектора в массивах и таблицах (тот же, что на рисунках TM). "
@@ -493,12 +495,13 @@ def registration(d: RegistrationData) -> FigureText:
         "маски SLM (здесь одна маска), поэтому тёмное окно само по себе не ошибка "
         "регистрации."
     )
-    means = d.window_means[np.isfinite(d.window_means)]
+    means = d.window_means
     conclusion = f"внутри кадра {inside} из {k} окон"
-    if means.size:
+    if np.isfinite(means).any():
+        dark, bright = int(np.nanargmin(means)), int(np.nanargmax(means))
         conclusion += (
-            f"; средний сигнал в окнах от {num(float(means.min()))} до "
-            f"{num(float(means.max()))} {d.unit} при среднем по кадру "
+            f"; средний сигнал в окнах от {num(float(means[dark]))} {d.unit} (окно {dark}) "
+            f"до {num(float(means[bright]))} {d.unit} (окно {bright}) при среднем по кадру "
             f"{num(float(d.image.mean()))} {d.unit}"
         )
     conclusion += (

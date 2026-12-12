@@ -701,9 +701,14 @@ def criteria(d: CriteriaData, title: str, path: Path) -> Path:
 
 
 def registration(d: RegistrationData, title: str, path: Path) -> Path:
-    """Camera frame with numbered detector windows; zoomed crops around each window."""
+    """Camera frame with numbered detector windows; zoomed crops around each window.
+
+    The frame and every crop share one grey scale (0..display_max): a dark crop is a dark
+    window, not a crop stretched differently. Each crop is titled with its window mean.
+    """
     height, width = d.image.shape
-    vmax = max(float(d.image.max()), 1.0)
+    vmax = d.display_max
+    means = d.window_means
     n = d.n_windows
     crop_cols = min(n, 8)
     crop_rows = -(-n // crop_cols) if d.crop_half is not None else 0
@@ -796,7 +801,8 @@ def registration(d: RegistrationData, title: str, path: Path) -> Path:
                         linewidth=1.5,
                     )
                 )
-                cax.set_title(str(k), fontsize=8, color=style.INK, pad=2)
+                mean = "outside" if np.isnan(means[k]) else f"{means[k]:.3g} {d.unit}"
+                cax.set_title(f"{k}: {mean}", fontsize=8, color=style.INK, pad=2)
         return style.save(fig, path, title)
 
 

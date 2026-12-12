@@ -481,6 +481,11 @@ class RegistrationData:
         )
 
     @property
+    def display_max(self) -> float:
+        """Top of the one grey scale 0..display_max shared by the frame and every crop."""
+        return max(float(self.image.max()), 1.0)
+
+    @property
     def clipped_pixels(self) -> int:
         """Pixels at or above the clip level inside all windows."""
         return sum(int((self._pixels(k) >= self.clip_level).sum()) for k in range(self.n_windows))

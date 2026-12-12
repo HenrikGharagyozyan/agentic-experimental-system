@@ -163,6 +163,27 @@ def test_criteria_figure_wraps_and_skips_missing(tmp_path: Path) -> None:
 # --- registration ----------------------------------------------------------------------------
 
 
+def test_registration_crops_share_the_frame_scale(drawn: list[Figure], tmp_path: Path) -> None:
+    frame = np.zeros((60, 100))
+    frame[10:13, 10:13] = 200.0  # bright window 0
+    frame[40:43, 70:73] = 2.0  # dark window 1
+    frame[0, 99] = 250.0  # brightest pixel: top of the shared scale, outside both windows
+    reg = registration_data(
+        frame, [[11, 11], [71, 41]], half_window=1.5, unit="DN", clip_level=254, crop_half=6
+    )
+    assert reg.display_max == 250.0
+    text = captions.registration(reg)
+    assert "от 2 DN (окно 1) до 200 DN (окно 0)" in text.caption
+    assert "одной шкале яркости 0…250 DN" in text.caption
+    plots.registration(reg, text.title, tmp_path / "reg.png")
+    [fig] = drawn
+    images = [im for ax in fig.axes for im in ax.images]
+    assert len(images) == 3  # the frame and two crops
+    assert {im.get_clim() for im in images} == {(0.0, 250.0)}
+    titles = [ax.get_title() for ax in fig.axes if ax.images and ax.get_title()]
+    assert titles == ["0: 200 DN", "1: 2 DN"]
+
+
 def test_registration_figures(tmp_path: Path) -> None:
     rng = np.random.default_rng(1)
     frame = rng.integers(0, 256, (120, 260)).astype(np.float64)
