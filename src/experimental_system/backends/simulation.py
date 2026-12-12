@@ -16,6 +16,15 @@ column, TM_PROTOCOL_NOTES.md section 3): E = T x + b. b = background_amplitude *
 per camera mode, fixed by medium_seed and independent of the generator. The amplitude is in
 units of the RMS scattered field (every mode of T x has mean intensity ~1).
 
+SIMULATION HYPOTHESIS: the "lcc" medium is the phenomenological digital twin of the lab's
+liquid-crystal cell (scientific_core/lcc_twin.py, parameters fitted to the lab's data in
+configs/worlds/lcc_twin.yaml): the generator setpoint and its history (up/down branch, OFF)
+set the locality D and the speckle coordinate u, which relax with two time constants and
+drift slowly. T is recomputed every ``lcc_time_step_s`` of virtual time, so a long
+acquisition started before the cell settled sees a changing medium. TM measurements taken
+above ``validated_max_vpp`` are flagged (``outside_validated_range``): the lab's fits fail
+there for an unknown reason, which the twin does not model (open question).
+
 VIRTUAL TIME: the simulation never sleeps. The backend keeps a virtual clock
 (``clock_s``); every camera frame advances it by ``frame_period_s`` and waits (dwell)
 advance it directly, so hours of lab time run in milliseconds.
@@ -25,11 +34,14 @@ return only scalars and data_refs. Metrics are computed later by
 ``scientific_core.evaluation``.
 """
 
+import math
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Literal
 
 import numpy as np
+import yaml
 from pydantic import Field
 
 from experimental_system.devices.registry import DeviceRegistry, operation_defaults, parameter_spec
@@ -45,6 +57,7 @@ from experimental_system.schemas.execution import (
     Measurement,
 )
 from experimental_system.scientific_core import geometry, optics, transmission
+from experimental_system.scientific_core import lcc_twin as lt
 from experimental_system.scientific_core import phase_retrieval as pr
 from experimental_system.scientific_core import tm_protocol as tp
 from experimental_system.scientific_core.types import (
@@ -64,7 +77,7 @@ _MIN_SIGNAL_COUNTS = 5  # below this the procedure reports "no optical signal"
 class SimulationWorld(Contract):
     """Hidden ground truth of the simulated lab (chosen by the scenario, not by agents)."""
 
-    medium: Literal["utc", "thin"] = "utc"
+    medium: Literal["utc", "thin", "lcc"] = "utc"
     medium_seed: int = Field(default=0, ge=0)
     noise_seed: int = Field(default=1, ge=0)
     camera_grid_side: int = Field(default=8, ge=1, le=32)
@@ -81,6 +94,15 @@ class SimulationWorld(Contract):
     # after the SLM write + one 30 fps frame (data/lab .../effective_config.json; derived,
     # unconfirmed).
     frame_period_s: float = Field(default=0.065, gt=0)
+    # --- medium "lcc" (digital twin of the lab's cell) ---
+    # Fitted parameters: inline (tests) or read from lcc_params_path (relative to the CWD,
+    # like the other config paths).
+    lcc: lt.LccTwinParams | None = None
+    lcc_params_path: Path = Path("configs/worlds/lcc_twin.yaml")
+    lcc_time_step_s: float = Field(default=1.0, gt=0)  # T is constant within one step
+    # Above this setpoint the lab's TM fits fail (cause unknown, open question); TM
+    # measurements there get outside_validated_range = 1.
+    validated_max_vpp: float = Field(default=10.0, gt=0)
     offline_devices: list[str] = Field(default_factory=list)
 
 
@@ -92,7 +114,57 @@ class ProcedureError(RuntimeError):
 class _Calibration:
     tm: ComplexArray
     grid_side: int
-    ell: float | None
+    setting: object  # medium setting at calibration time (see _medium_setting)
+
+
+def load_lcc_params(path: Path) -> lt.LccTwinParams:
+    """Fitted twin parameters from a world config (configs/worlds/lcc_twin.yaml)."""
+    if not path.is_file():
+        raise FileNotFoundError(f"LCC twin parameters not found: {path}")
+    return lt.LccTwinParams.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+
+
+@dataclass
+class _LccCell:
+    """Hidden state of the simulated liquid-crystal cell (medium "lcc")."""
+
+    params: lt.LccTwinParams
+    medium_seed: int
+    drift_rng: np.random.Generator
+    state: lt.CellState
+    drift: float = 0.0  # random-walk offset of u, Vpp-equivalent
+    speckle: dict[tuple[int, int], lt.SpeckleProcess] = field(default_factory=dict)
+
+    @classmethod
+    def create(cls, params: lt.LccTwinParams, medium_seed: int, noise_seed: int) -> "_LccCell":
+        # Drift is temporal noise: its own stream, separate from the camera noise.
+        rng = np.random.default_rng([noise_seed, 1])
+        return cls(params, medium_seed, rng, lt.initial_state(params))
+
+    def set_generator(self, setpoint: float | None, now_s: float) -> None:
+        self.state = lt.change_setpoint(self.params, self.state, setpoint, now_s)
+
+    def advance(self, seconds: float) -> None:
+        if seconds > 0 and self.params.drift_rate > 0:
+            step = self.params.drift_rate * math.sqrt(seconds)
+            self.drift += step * float(self.drift_rng.standard_normal())
+
+    def locality(self, now_s: float) -> float:
+        """Expected measured locality D of the cell now."""
+        return lt.state_at(self.params, self.state, now_s)[1]
+
+    def interaction_length(self, now_s: float) -> float:
+        return lt.ell_for_d(self.locality(now_s), self.params.reference_grid_side)
+
+    def tm(self, grid_side: int, camera_side: int, now_s: float) -> ComplexArray:
+        u, d = lt.state_at(self.params, self.state, now_s)
+        shape = (camera_side**2, grid_side**2)
+        if shape not in self.speckle:
+            rng = np.random.default_rng([self.medium_seed, shape[1], 1])
+            self.speckle[shape] = lt.SpeckleProcess.create(shape, self.params, rng)
+        g = self.speckle[shape].at(u + self.drift)
+        ell = lt.ell_for_d(d, self.params.reference_grid_side)
+        return transmission.thin_scatterer_matrix(g, grid_side, camera_side, ell)
 
 
 @dataclass
@@ -111,6 +183,10 @@ class SimulationBackend:
         self._camera = optics.CameraModel(world.camera_gain, world.read_noise, world.shot_noise)
         self._noise_rng = np.random.default_rng(world.noise_seed)
         self._random_parts: dict[int, ComplexArray] = {}
+        self._cell: _LccCell | None = None
+        if world.medium == "lcc":
+            params = world.lcc or load_lcc_params(world.lcc_params_path)
+            self._cell = _LccCell.create(params, world.medium_seed, world.noise_seed)
         # device state
         self.laser_on = False
         self.laser_power = 0.0
@@ -241,18 +317,27 @@ class SimulationBackend:
     def _generator_configure(self, step: str, p: dict[str, ScalarValue]) -> _Output:
         self.generator_amplitude = float(p["amplitude"])
         self.generator_frequency = float(p["frequency"])
+        self._generator_changed()
         return _Output([])
 
     def _generator_output(self, step: str, p: dict[str, ScalarValue]) -> _Output:
         self.generator_on = bool(p["enabled"])
+        self._generator_changed()
         self.advance(float(p["dwell"]))
         return _Output([])
 
     def _generator_set_voltage(self, step: str, p: dict[str, ScalarValue]) -> _Output:
         self.generator_amplitude = float(p["amplitude"])
         self.generator_on = True
+        self._generator_changed()
         self.advance(float(p["dwell"]))
         return _Output([])
+
+    def _generator_changed(self) -> None:
+        """The cell sees a new setpoint (None = output off) at the current virtual time."""
+        if self._cell is not None:
+            setpoint = self.generator_amplitude if self.generator_on else None
+            self._cell.set_generator(setpoint, self.clock_s)
 
     def _camera_exposure(self, step: str, p: dict[str, ScalarValue]) -> _Output:
         self.exposure = float(p["exposure"])
@@ -278,8 +363,10 @@ class SimulationBackend:
 
     @property
     def interaction_length(self) -> float | None:
-        """Current ell of the thin medium (None for the UTC medium)."""
+        """Current ell of the thin or lcc medium (None for the UTC medium)."""
         w = self._world
+        if self._cell is not None:
+            return self._cell.interaction_length(self.clock_s)
         if w.medium != "thin":
             return None
         if not self.generator_on:
@@ -287,8 +374,27 @@ class SimulationBackend:
         frac = min(max(self.generator_amplitude, 0.0) / w.amplitude_for_ell_max, 1.0)
         return w.ell_min + (w.ell_max - w.ell_min) * frac
 
+    @property
+    def locality(self) -> float | None:
+        """Expected measured locality D of the lcc medium now (None for other media)."""
+        return self._cell.locality(self.clock_s) if self._cell is not None else None
+
+    @property
+    def outside_validated_range(self) -> bool:
+        """The generator is above the setpoint range where the lab's TM fits hold."""
+        return self.generator_on and self.generator_amplitude > self._world.validated_max_vpp
+
+    def _medium_setting(self) -> object:
+        """What a calibration is valid for: the ell of the thin medium; for lcc the cell's
+        whole state (history matters: a new setpoint invalidates T even if it comes back)."""
+        if self._cell is not None:
+            return self._cell.state
+        return self.interaction_length
+
     def true_tm(self) -> ComplexArray:
         """Ground-truth T for the current SLM grid and medium setting (simulation only)."""
+        if self._cell is not None:
+            return self._cell.tm(self.grid_side, self._world.camera_grid_side, self.clock_s)
         n = self.grid_side**2
         m = self._world.camera_grid_side**2
         if n not in self._random_parts:
@@ -310,23 +416,36 @@ class SimulationBackend:
         return self._world.background_amplitude * transmission.circular_gaussian((m, 1), rng)[:, 0]
 
     def _measure(self, phases: FloatArray, exposure: float) -> CountsArray:
-        """Display masks (K, N) on the SLM, capture K frames (K, M)."""
-        shown = optics.quantize_phases(phases, self._world.phase_levels)
-        field = optics.propagate(self.true_tm(), optics.phase_field(shown))
-        if self._world.background_amplitude > 0:
-            field = field + self.true_background()[None, :]
-        light = optics.intensity(field)
+        """Display masks (K, N) on the SLM, capture K frames (K, M).
+
+        A static medium is one chunk; the lcc medium changes in time, so T is recomputed
+        every lcc_time_step_s (frames within a chunk share one T)."""
+        w = self._world
+        shown = optics.quantize_phases(phases, w.phase_levels)
+        chunk = len(shown)
+        if self._cell is not None:
+            chunk = max(1, int(w.lcc_time_step_s / w.frame_period_s))
         power = self.laser_power if self.laser_on else 0.0
-        self.frames += shown.shape[0]
-        self.advance(shown.shape[0] * self._world.frame_period_s)
+        frames = []
+        for start in range(0, len(shown), chunk):
+            part = shown[start : start + chunk]
+            field = optics.propagate(self.true_tm(), optics.phase_field(part))
+            if w.background_amplitude > 0:
+                field = field + self.true_background()[None, :]
+            light = optics.intensity(field)
+            frames.append(self._camera.capture(light, power, exposure, self._noise_rng))
+            self.frames += len(part)
+            self.advance(len(part) * w.frame_period_s)
         self._mask = shown[-1]
-        return self._camera.capture(light, power, exposure, self._noise_rng)
+        return np.concatenate(frames)
 
     def advance(self, seconds: float) -> None:
         """Let virtual time pass (frames, dwell). Never sleeps."""
         if seconds < 0:
             raise ValueError(f"time cannot go backwards ({seconds} s)")
         self.clock_s += seconds
+        if self._cell is not None:
+            self._cell.advance(seconds)
 
     def _rng_for(self, seed: int) -> np.random.Generator:
         return np.random.default_rng([seed, self.frames])
@@ -481,8 +600,18 @@ class SimulationBackend:
     ) -> _Output:
         """Store the calibration and report what both algorithm families share."""
         self._calibration = _Calibration(
-            tm=estimate, grid_side=self.grid_side, ell=self.interaction_length
+            tm=estimate, grid_side=self.grid_side, setting=self._medium_setting()
         )
+        if self._cell is not None:
+            extra = [
+                *extra,
+                self._m(
+                    step,
+                    "procedures",
+                    "outside_validated_range",
+                    float(self.outside_validated_range),
+                ),
+            ]
         repeats = self._measure(
             np.repeat(probe_phases[:1], int(p["noise_repeats"]), axis=0), exposure
         )
@@ -616,7 +745,7 @@ class SimulationBackend:
         if ell is not None:
             out.append(self._m(step, d, "sim_interaction_length", ell, unit="px"))
         if str(p["bias"]) == "calibrated_tm":
-            stale = self._valid_calibration().ell != ell
+            stale = self._valid_calibration().setting != self._medium_setting()
             out.append(self._m(step, d, "calibration_stale", float(stale)))
         return _Output(out)
 
@@ -649,7 +778,7 @@ class SimulationBackend:
         focus_signal = float(focus_frames[:, targets].mean()) / focus_exposure
         ref_signal = float(ref_frames[:, targets].mean()) / ref_exposure
         d = "procedures"
-        stale = cal.ell != self.interaction_length
+        stale = cal.setting != self._medium_setting()
         self._mask = mask
         return _Output(
             [
