@@ -127,8 +127,10 @@ def tm_blind_r(d: TmData) -> FigureText:
     conclusion = (
         f"средний r: {means}. Минимальный r = {d.min_r[d.worst]:.3f} у детектора {d.worst}. "
         + (
-            f"Флаг большого остатка у детекторов {_detectors(flagged)} (они не проходят "
-            "совместный критерий)."
+            f"Флаг большого остатка у {len(flagged)} "
+            f"{plural(len(flagged), 'детектора', 'детекторов', 'детекторов')} "
+            f"(№ {_detectors(flagged)}): "
+            f"{'он не проходит' if len(flagged) == 1 else 'они не проходят'} совместный критерий."
             if flagged
             else "Флагов большого остатка нет."
         )

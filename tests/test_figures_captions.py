@@ -89,7 +89,7 @@ def test_tm_blind_r_failing_and_lab_reference() -> None:
     assert text.title == (
         "Detectors with r >= 0.90: 4/4 (full), 3/4 (half); detector 1 flagged (large residuals)"
     )
-    assert "детекторов 1" in text.caption  # the flagged detector is named
+    assert "у 1 детектора (№ 1): он не проходит" in text.caption  # the flagged one is named
     assert "max |Δr| = 1e-06" in text.caption
     assert "Крестики" not in captions.tm_blind_r(_lab_like(0.95, 0.95, reference=False)).caption
 
@@ -226,5 +226,6 @@ def test_tm_blind_r_title_names_flagged_detectors() -> None:
     }
     two = dataclasses.replace(passing, flagged=flags)
     assert captions.tm_blind_r(two).title.endswith("; detectors 1, 3 flagged (large residuals)")
+    assert "у 2 детекторов (№ 1, 3): они не проходят" in captions.tm_blind_r(two).caption
     none = dataclasses.replace(passing, flagged={k: np.zeros(4, bool) for k in tm.r})
     assert captions.tm_blind_r(none).title == "All 4 detectors >= 0.90 on both blind sets"
