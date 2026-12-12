@@ -114,11 +114,15 @@ def tm_blind_r(d: TmData) -> FigureText:
     m = d.n_detectors
     full, half = d.passing("blind_full"), d.passing("blind_half")
     gate = f"{d.gate_r:.2f}"
+    flagged = sorted({int(i) for b in d.flagged for i in np.flatnonzero(d.flagged[b])})
     if full == m and half == m:
-        title = f"All {m} detectors >= {gate} on both blind sets"
+        # with flags the suffix names the detectors, so the count stands alone
+        title = f"All {m} {'' if flagged else 'detectors '}>= {gate} on both blind sets"
     else:
         title = f"Detectors with r >= {gate}: {full}/{m} (full), {half}/{m} (half)"
-    flagged = sorted({int(i) for b in d.flagged for i in np.flatnonzero(d.flagged[b])})
+    if flagged:
+        who = "detector" if len(flagged) == 1 else "detectors"
+        title += f"; {who} {_detectors(flagged)} flagged (large residuals)"
     means = "; ".join(f"{_BLIND_RU[b]} — {float(d.r[b].mean()):.3f}" for b in d.r)
     conclusion = (
         f"средний r: {means}. Минимальный r = {d.min_r[d.worst]:.3f} у детектора {d.worst}. "

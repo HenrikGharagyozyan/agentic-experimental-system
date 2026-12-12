@@ -86,7 +86,9 @@ def _lab_like(r_full: float, r_half: float, reference: bool) -> TmData:
 def test_tm_blind_r_failing_and_lab_reference() -> None:
     text = captions.tm_blind_r(_lab_like(0.95, 0.95, reference=True))
     _check(text)
-    assert text.title == "Detectors with r >= 0.90: 4/4 (full), 3/4 (half)"
+    assert text.title == (
+        "Detectors with r >= 0.90: 4/4 (full), 3/4 (half); detector 1 flagged (large residuals)"
+    )
     assert "детекторов 1" in text.caption  # the flagged detector is named
     assert "max |Δr| = 1e-06" in text.caption
     assert "Крестики" not in captions.tm_blind_r(_lab_like(0.95, 0.95, reference=False)).caption
@@ -211,3 +213,18 @@ def test_tm_power_explains_degenerate_fit() -> None:
     assert "Подгонка вырождается" not in captions.tm_power(uniform).caption
     not_judged = dataclasses.replace(tm, correlation_gate={})  # trusted is None
     assert "Подгонка вырождается" not in captions.tm_power(not_judged).caption
+
+
+def test_tm_blind_r_title_names_flagged_detectors() -> None:
+    tm = _lab_like(0.95, 0.95, reference=False)
+    passing = dataclasses.replace(tm, r={k: np.full(4, 0.95) for k in tm.r})
+    title = captions.tm_blind_r(passing).title
+    assert title == "All 4 >= 0.90 on both blind sets; detector 1 flagged (large residuals)"
+    flags = {
+        "blind_full": np.array([False, True, False, False]),
+        "blind_half": np.array([False, False, False, True]),
+    }
+    two = dataclasses.replace(passing, flagged=flags)
+    assert captions.tm_blind_r(two).title.endswith("; detectors 1, 3 flagged (large residuals)")
+    none = dataclasses.replace(passing, flagged={k: np.zeros(4, bool) for k in tm.r})
+    assert captions.tm_blind_r(none).title == "All 4 detectors >= 0.90 on both blind sets"

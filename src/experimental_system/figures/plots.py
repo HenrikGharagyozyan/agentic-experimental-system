@@ -108,7 +108,7 @@ def tm_blind_r(d: TmData, title: str, path: Path) -> Path:
     m = d.n_detectors
     x = np.arange(m)
     with style.styled():
-        fig = style.new_figure()
+        fig = style.new_figure(width=7.6, height=4.0)  # room for a title that names flags
         ax = fig.add_subplot()
         handles = []
         for k, blind in enumerate(BLIND_SETS):
@@ -157,7 +157,8 @@ def tm_blind_r(d: TmData, title: str, path: Path) -> Path:
         _index_ticks(ax, m)
         ax.set_xlabel("Camera detector")
         ax.set_ylabel("Pearson r, measured vs predicted")
-        fig.legend(handles=handles, loc="outside lower center", ncols=len(handles))
+        ncols = len(handles) if len(handles) <= 3 else 2
+        fig.legend(handles=handles, loc="outside lower center", ncols=ncols)
         return style.save(fig, path, title)
 
 
