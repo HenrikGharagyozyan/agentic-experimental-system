@@ -13,11 +13,11 @@ up_d: [0.075, 0.069, 0.154, 0.253, 0.314, 0.344, 0.375, 0.392, 0.355, 0.329, 0.3
 down_vpp: [0.1, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0]
 down_d: [0.136, 0.185, 0.197, 0.213, 0.174, 0.195, 0.161, 0.195, 0.838, 0.861]
 off_d: 0.166
-off_coordinate: 0.217
-hysteresis_offset: 1.69
-down_gain: 0.0308
-fast_fraction: 0.835
+off_coordinate: 0.194
+hysteresis_offset: 1.64
+down_gain: 0.0662
+fast_fraction: 0.796
 tau_fast_s: 0.5
-tau_slow_s: 44.6
-correlation_length: 0.707
-drift_rate: 0.0108
+tau_slow_s: 64.3
+correlation_length: 0.747
+drift_rate: 0.0114

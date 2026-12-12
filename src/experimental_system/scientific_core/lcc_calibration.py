@@ -11,18 +11,21 @@ Two independent fits:
   u(t) predicts the pixel correlation of every frame with the stage's first frame,
       r(t) = c * exp(-(u(t) - u(t0))^2 / lambda^2) / sqrt(1 + 2 rho (t - t0)),
   where c is the frame-to-frame ceiling of the stage (measured, not fitted).
+  With the fitted D curves given (``LocalityCurves``), the locality D(t) relaxes with the
+  same k(t) and a change of D multiplies r by C(D(t), D(t0)) (lcc_twin.LocalityCorrelation):
+  the same forward model the simulation backend uses, so the calibrated r holds there.
   Correlations between two stages (same setpoint, two histories) enter the same way.
   The remaining parameters are found by a seeded random search with shrinking bounds
   (no scipy dependency), several seeds; parameters may be pinned (``fixed``).
-Changes of D within a stage are ignored for the kinetics (a stated simplification).
 """
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import numpy as np
 
+from experimental_system.scientific_core.lcc_twin import LccTwinParams, LocalityCorrelation
 from experimental_system.scientific_core.types import FloatArray
 
 KINETIC_NAMES = (
@@ -116,83 +119,144 @@ def _branches(stages: Sequence[Stage]) -> list[str]:
     return out
 
 
-def coordinates(stages: Sequence[Stage], p: dict[str, FloatArray]) -> list[FloatArray]:
-    """u at every sampled frame, (P, T_stage) per stage, for P candidate parameter sets.
+@dataclass(frozen=True)
+class LocalityCurves:
+    """Fitted D branches (fixed before the kinetics) and the C(D_a, D_b) table."""
 
-    The cell is a settled OFF cell before the first stage.
-    """
-    u_off = p["off_coordinate"]
+    up_vpp: Sequence[float]
+    up_d: Sequence[float]
+    down_vpp: Sequence[float]
+    down_d: Sequence[float]
+    off_d: float
+    correlation: LocalityCorrelation
+
+    @classmethod
+    def from_params(cls, params: LccTwinParams) -> "LocalityCurves":
+        return cls(
+            params.up_vpp,
+            params.up_d,
+            params.down_vpp,
+            params.down_d,
+            params.off_d,
+            LocalityCorrelation.create(params.reference_grid_side),
+        )
+
+    def target(self, branch: str, setpoint: float | None) -> float:
+        if branch == "off" or setpoint is None:
+            return self.off_d
+        if branch == "up":
+            return float(np.interp(setpoint, self.up_vpp, self.up_d))
+        return float(np.interp(setpoint, self.down_vpp, self.down_d))
+
+
+Target = Callable[[str, float | None], FloatArray]  # (branch, setpoint) -> (P,) equilibrium
+
+
+def _trajectories(
+    stages: Sequence[Stage], p: dict[str, FloatArray], target: Target
+) -> list[FloatArray]:
+    """A relaxing state variable at every sampled frame, (P, T_stage) per stage, for P
+    candidate parameter sets. The cell is a settled OFF cell before the first stage."""
     tau_f, tau_s = p["tau_fast_s"][:, None], p["tau_slow_s"][:, None]
+    a = p["fast_fraction"][:, None]
 
-    def k(dt: FloatArray, a: FloatArray) -> FloatArray:
+    def k(dt: FloatArray) -> FloatArray:
         dt = np.maximum(dt, 0.0)
         return np.asarray(a * np.exp(-dt / tau_f) + (1 - a) * np.exp(-dt / tau_s), dtype=np.float64)
 
-    a = p["fast_fraction"][:, None]
-
-    u_from, u_to = u_off.copy(), u_off.copy()
+    x_from = x_to = target("off", None)
     change: float | None = None  # time of the last setpoint change; None = settled
     previous: float | None = None  # OFF
     out = []
     for stage, branch in zip(stages, _branches(stages), strict=True):
         if stage.setpoint != previous:
             if change is None:
-                u_now = u_to
+                x_now = x_to
             else:
-                u_now = u_to + (u_from - u_to) * k(np.array([stage.change_s - change]), a)[:, 0]
-            if branch == "off":
-                target = u_off
-            elif branch == "up":
-                target = np.full_like(u_off, float(stage.setpoint or 0.0))
-            else:
-                target = p["down_gain"] * float(stage.setpoint or 0.0) + p["hysteresis_offset"]
-            u_from, u_to, change = u_now, target, stage.change_s
+                x_now = x_to + (x_from - x_to) * k(np.array([stage.change_s - change]))[:, 0]
+            x_from, x_to, change = x_now, target(branch, stage.setpoint), stage.change_s
             previous = stage.setpoint
         if change is None:
-            out.append(np.repeat(u_to[:, None], len(stage.times_s), axis=1))
+            out.append(np.repeat(x_to[:, None], len(stage.times_s), axis=1))
         else:
             dt = stage.times_s[None, :] - change
-            out.append(u_to[:, None] + (u_from - u_to)[:, None] * k(dt, a))
+            out.append(x_to[:, None] + (x_from - x_to)[:, None] * k(dt))
     return out
 
 
+def coordinates(stages: Sequence[Stage], p: dict[str, FloatArray]) -> list[FloatArray]:
+    """u at every sampled frame, (P, T_stage) per stage."""
+    ones = np.ones_like(p["off_coordinate"])
+
+    def target(branch: str, setpoint: float | None) -> FloatArray:
+        if branch == "off" or setpoint is None:
+            return np.asarray(p["off_coordinate"], dtype=np.float64)
+        if branch == "up":
+            return setpoint * ones
+        return np.asarray(p["down_gain"] * setpoint + p["hysteresis_offset"], dtype=np.float64)
+
+    return _trajectories(stages, p, target)
+
+
+def localities(
+    stages: Sequence[Stage], p: dict[str, FloatArray], curves: LocalityCurves
+) -> list[FloatArray]:
+    """D at every sampled frame, (P, T_stage) per stage (same relaxation as u)."""
+    ones = np.ones_like(p["off_coordinate"])
+    return _trajectories(stages, p, lambda b, v: curves.target(b, v) * ones)
+
+
 def predict(
-    stages: Sequence[Stage], cross: Sequence[CrossStage], p: dict[str, FloatArray]
+    stages: Sequence[Stage],
+    cross: Sequence[CrossStage],
+    p: dict[str, FloatArray],
+    curves: LocalityCurves | None = None,
 ) -> tuple[list[FloatArray], FloatArray]:
-    """Predicted r_to_first per stage (P, T) and cross-stage r (P, C)."""
+    """Predicted r_to_first per stage (P, T) and cross-stage r (P, C). Without ``curves``
+    changes of D are ignored (r depends on u only)."""
     lam2 = p["correlation_length"][:, None] ** 2
     rho = p["drift_ratio"][:, None]
     us = coordinates(stages, p)
+    ds = localities(stages, p, curves) if curves is not None else None
     per_stage = []
-    for stage, u in zip(stages, us, strict=True):
+    for i, (stage, u) in enumerate(zip(stages, us, strict=True)):
         du = u - u[:, :1]
         dt = stage.times_s[None, :] - stage.times_s[0]
-        per_stage.append(stage.ceiling * np.exp(-(du**2) / lam2) / np.sqrt(1 + 2 * rho * dt))
+        r = stage.ceiling * np.exp(-(du**2) / lam2) / np.sqrt(1 + 2 * rho * dt)
+        if ds is not None and curves is not None:
+            r = r * curves.correlation(ds[i], ds[i][:, :1])
+        per_stage.append(r)
     cross_pred = []
     for c in cross:
         ua = _u_at(stages, us, c.a, c.time_a_s)
         ub = _u_at(stages, us, c.b, c.time_b_s)
         ceiling = 0.5 * (stages[c.a].ceiling + stages[c.b].ceiling)
         dt = abs(c.time_b_s - c.time_a_s)
-        cross_pred.append(
-            ceiling * np.exp(-((ua - ub) ** 2) / lam2[:, 0]) / np.sqrt(1 + 2 * rho[:, 0] * dt)
-        )
+        r = ceiling * np.exp(-((ua - ub) ** 2) / lam2[:, 0]) / np.sqrt(1 + 2 * rho[:, 0] * dt)
+        if ds is not None and curves is not None:
+            r = r * curves.correlation(
+                _u_at(stages, ds, c.a, c.time_a_s), _u_at(stages, ds, c.b, c.time_b_s)
+            )
+        cross_pred.append(r)
     p_count = len(p["correlation_length"])
     cross_array = np.stack(cross_pred, axis=1) if cross_pred else np.zeros((p_count, 0))
     return per_stage, np.asarray(cross_array, dtype=np.float64)
 
 
 def _u_at(stages: Sequence[Stage], us: list[FloatArray], index: int, time_s: float) -> FloatArray:
-    """u of stage ``index`` at its sampled frame nearest to ``time_s``."""
+    """A trajectory (u or D) of stage ``index`` at its sampled frame nearest to ``time_s``."""
     j = int(np.argmin(np.abs(stages[index].times_s - time_s)))
     return us[index][:, j]
 
 
 def loss(
-    stages: Sequence[Stage], cross: Sequence[CrossStage], p: dict[str, FloatArray]
+    stages: Sequence[Stage],
+    cross: Sequence[CrossStage],
+    p: dict[str, FloatArray],
+    curves: LocalityCurves | None = None,
 ) -> FloatArray:
     """Mean squared r error; every stage and every cross point weigh the same."""
-    per_stage, cross_pred = predict(stages, cross, p)
+    per_stage, cross_pred = predict(stages, cross, p, curves)
     terms = [
         np.mean((pred - s.r_to_first[None, :]) ** 2, axis=1)
         for pred, s in zip(per_stage, stages, strict=True)
@@ -219,13 +283,16 @@ def fit_kinetics(
     samples: int = 50000,
     rounds: int = 10,
     shrink: float = 0.5,
+    curves: LocalityCurves | None = None,
 ) -> list[KineticsFit]:
     """Seeded random search with shrinking bounds, one run per seed; best first.
 
     ``fixed`` pins parameters. Different seeds that end with similar losses but different
-    values show which parameters the data do not determine.
+    values show which parameters the data do not determine. ``curves``: see ``predict``.
     """
-    fits = [_search(stages, cross, fixed or {}, seed, samples, rounds, shrink) for seed in seeds]
+    fits = [
+        _search(stages, cross, fixed or {}, seed, samples, rounds, shrink, curves) for seed in seeds
+    ]
     return sorted(fits, key=lambda f: f.loss)
 
 
@@ -237,6 +304,7 @@ def _search(
     samples: int,
     rounds: int,
     shrink: float,
+    curves: LocalityCurves | None,
 ) -> KineticsFit:
     rng = np.random.default_rng(seed)
     bounds = {
@@ -257,7 +325,7 @@ def _search(
             if best:  # always keep the incumbent
                 values[0] = best[name]
             candidates[name] = np.asarray(values, dtype=np.float64)
-        losses = loss(stages, cross, candidates)
+        losses = loss(stages, cross, candidates, curves)
         i = int(np.argmin(losses))
         if losses[i] <= best_loss:
             best_loss = float(losses[i])

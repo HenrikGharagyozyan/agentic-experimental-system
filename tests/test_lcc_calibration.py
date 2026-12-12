@@ -79,3 +79,28 @@ def test_kinetics_recovered_with_known_drift() -> None:
     assert best.values["fast_fraction"] == pytest.approx(0.7, abs=0.1)
     for name, value in fixed.items():
         assert best.values[name] == value
+
+
+def test_a_change_of_locality_lowers_the_predicted_r() -> None:
+    """With the D curves the envelope change decorrelates too; constant D changes nothing."""
+    from experimental_system.scientific_core import lcc_twin as lt
+
+    correlation = lt.LocalityCorrelation.create(4, n=16)
+    flat = cal.LocalityCurves([0.1, 12.0], [0.2, 0.2], [0.1, 12.0], [0.2, 0.2], 0.2, correlation)
+    steep = cal.LocalityCurves([0.1, 12.0], [0.07, 0.8], [0.1, 12.0], [0.2, 0.2], 0.2, correlation)
+    times = np.linspace(0.0, 100.0, 11)
+    stages = [cal.Stage("up", 6.0, 0.0, times, np.ones_like(times), 1.0)]
+    p = {
+        "off_coordinate": np.array([0.0]),
+        "hysteresis_offset": np.array([0.0]),
+        "down_gain": np.array([1.0]),
+        "fast_fraction": np.array([0.5]),
+        "tau_fast_s": np.array([1.0]),
+        "tau_slow_s": np.array([50.0]),
+        "correlation_length": np.array([5.0]),
+        "drift_ratio": np.array([0.0]),
+    }
+    plain = cal.predict(stages, [], p)[0][0][0]
+    np.testing.assert_allclose(cal.predict(stages, [], p, flat)[0][0][0], plain, atol=1e-6)
+    lowered = cal.predict(stages, [], p, steep)[0][0][0]
+    assert np.all(lowered <= plain + 1e-9) and lowered[-1] < plain[-1] - 0.01

@@ -129,12 +129,30 @@ def fit(root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
     """(world config dict, data for the report)."""
     up_v, up_m, up_s = read_ascending(root)
     down_v, down_m, down_s, off_m, off_s = read_descending(root)
-    up_d = cal.fit_branch_curve(up_v, up_m, up_s, UP_KNOTS, floor=FLOOR)
-    down_d = cal.fit_branch_curve(down_v, down_m, down_s, DOWN_KNOTS, floor=FLOOR)
+    up_d = [
+        round(float(x), 3) for x in cal.fit_branch_curve(up_v, up_m, up_s, UP_KNOTS, floor=FLOOR)
+    ]
+    down_d = [
+        round(float(x), 3)
+        for x in cal.fit_branch_curve(down_v, down_m, down_s, DOWN_KNOTS, floor=FLOOR)
+    ]
+    # The kinetics see the same forward model as the simulation: D(t) changes the envelope.
+    curves = cal.LocalityCurves(
+        UP_KNOTS,
+        up_d,
+        DOWN_KNOTS,
+        down_d,
+        round(off_m, 3),
+        lt.LocalityCorrelation.create(GRID_SIDE),
+    )
     stages, cross = read_stability(root)
     drift_ratio = cal.fit_drift(stages[0])  # baseline OFF: no setpoint change
     fits = cal.fit_kinetics(
-        stages, cross, fixed={"tau_fast_s": TAU_FAST_S, "drift_ratio": drift_ratio}, seeds=SEEDS
+        stages,
+        cross,
+        fixed={"tau_fast_s": TAU_FAST_S, "drift_ratio": drift_ratio},
+        seeds=SEEDS,
+        curves=curves,
     )
     kinetics = fits[0]
     k = kinetics.values
@@ -143,9 +161,9 @@ def fit(root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
         "source": SOURCES,
         "reference_grid_side": GRID_SIDE,
         "up_vpp": list(UP_KNOTS),
-        "up_d": [round(float(x), 3) for x in up_d],
+        "up_d": up_d,
         "down_vpp": list(DOWN_KNOTS),
-        "down_d": [round(float(x), 3) for x in down_d],
+        "down_d": down_d,
         "off_d": round(off_m, 3),
         "off_coordinate": _sig(k["off_coordinate"]),
         "hysteresis_offset": _sig(k["hysteresis_offset"]),
@@ -164,6 +182,7 @@ def fit(root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
         "cross": cross,
         "loss": kinetics.loss,
         "fits": fits,
+        "curves": curves,
     }
     return config, report
 
@@ -199,7 +218,7 @@ def print_report(config: dict[str, Any], report: dict[str, Any]) -> None:
     cross: list[cal.CrossStage] = report["cross"]
     k = {name: np.array([float(config[name])]) for name in cal.KINETIC_NAMES if name in config}
     k["drift_ratio"] = np.array([(params.drift_rate / params.correlation_length) ** 2])
-    per_stage, cross_pred = cal.predict(stages, cross, k)
+    per_stage, cross_pred = cal.predict(stages, cross, k, report["curves"])
     print("## LCC twin vs lab: fixed-mask r to the first frame of each stage\n")
     print("| stage | Vpp | ceiling | r @ ~5 s (lab / twin) | r @ ~60 s | r at end |")
     print("|---|---|---|---|---|---|")

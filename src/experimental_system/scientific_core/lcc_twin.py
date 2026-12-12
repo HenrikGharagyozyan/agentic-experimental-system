@@ -22,7 +22,8 @@ interaction length ell of the thin-scatterer envelope whose EXPECTED MEASURED lo
 that reference grid is D (``expected_locality``), so other grid sizes use the same
 physical ell. The microscopic speckle is a complex Gaussian
 process in u (random Fourier features): field correlation exp(-du^2 / (2 lambda^2)), so
-different voltages and different histories at one voltage give different speckle.
+different voltages and different histories at one voltage give different speckle. A
+change of D (envelope) decorrelates the pattern too; the calibration accounts for both.
 """
 
 import math
@@ -31,6 +32,7 @@ from functools import cache
 from typing import Literal
 
 import numpy as np
+import numpy.typing as npt
 from pydantic import Field, model_validator
 
 from experimental_system.schemas.common import Contract
@@ -189,6 +191,67 @@ def ell_for_d(d: float, grid_side: int) -> float:
     return math.exp(float(np.interp(d, table[::-1], log_ell[::-1])))
 
 
+def envelope_correlation(ell_a: float, ell_b: float, grid_side: int) -> float:
+    """Expected r of two speckle patterns with the SAME disorder g but different envelopes.
+
+    Per output m the field correlation is rho_m = sum_i w^a_mi w^b_mi /
+    sqrt(sum_i (w^a_mi)^2 sum_i (w^b_mi)^2); the intensity correlation of a circular
+    Gaussian field is |rho_m|^2, pooled over the outputs (equal mean intensity, rows are
+    normalised). Square reference grid, camera = SLM grid.
+    """
+    wa = interaction_envelope(grid_side, grid_side, ell_a)
+    wb = interaction_envelope(grid_side, grid_side, ell_b)
+    rho = (wa * wb).sum(axis=1) / np.sqrt((wa**2).sum(axis=1) * (wb**2).sum(axis=1))
+    return float(np.mean(rho**2))
+
+
+@dataclass(frozen=True)
+class LocalityCorrelation:
+    """C(D_a, D_b) = envelope_correlation for two localities, fast for the calibration's
+    random search. C has a ridge C = 1 on the diagonal, so it is stored as
+    C = exp(-kappa * delta^2) with kappa tabulated (bilinear) over the mean
+    m = (D_a + D_b) / 2 and the difference delta = |D_a - D_b|: exact 1 for equal D."""
+
+    lo: float
+    hi: float
+    kappa: FloatArray  # (G, G): [mean index, delta index]
+
+    @classmethod
+    def create(cls, grid_side: int, n: int = 64) -> "LocalityCorrelation":
+        lo = 1.0 / grid_side**2 + 1e-3
+        hi = float(_locality_table(grid_side)[1].max())
+        means = np.linspace(lo, hi, n)
+        deltas = np.linspace(0.0, hi - lo, n)
+        kappa = np.empty((n, n))
+        for i, m in enumerate(means):
+            for j, d in enumerate(deltas):
+                half = max(d, 1e-3) / 2
+                a, b = max(lo, m - half), min(hi, m + half)
+                if b - a < 1e-4:  # the corner outside the range: shift inside
+                    a, b = (hi - 1e-3, hi) if m > (lo + hi) / 2 else (lo, lo + 1e-3)
+                c = envelope_correlation(
+                    ell_for_d(a, grid_side), ell_for_d(b, grid_side), grid_side
+                )
+                kappa[i, j] = -math.log(max(c, 1e-12)) / (b - a) ** 2
+        return cls(lo, hi, kappa)
+
+    def __call__(self, d_a: npt.ArrayLike, d_b: npt.ArrayLike) -> FloatArray:
+        a, b = np.broadcast_arrays(np.asarray(d_a, float), np.asarray(d_b, float))
+        a, b = np.clip(a, self.lo, self.hi), np.clip(b, self.lo, self.hi)
+        delta = np.abs(a - b)
+        n = self.kappa.shape[0]
+        step = (self.hi - self.lo) / (n - 1)
+        x = np.clip(((a + b) / 2 - self.lo) / step, 0, n - 1 - 1e-9)
+        y = np.clip(delta / step, 0, n - 1 - 1e-9)
+        i, j = x.astype(int), y.astype(int)
+        fx, fy = x - i, y - j
+        k = self.kappa
+        top = k[i, j] * (1 - fy) + k[i, j + 1] * fy
+        bottom = k[i + 1, j] * (1 - fy) + k[i + 1, j + 1] * fy
+        kappa = top * (1 - fx) + bottom * fx
+        return np.asarray(np.exp(-kappa * delta**2), dtype=np.float64)
+
+
 @dataclass(frozen=True)
 class SpeckleProcess:
     """Microscopic disorder g(u), (M, N): complex Gaussian process in u with unit variance
@@ -215,7 +278,8 @@ class SpeckleProcess:
 
 def intensity_correlation(delta_u: float | FloatArray, params: LccTwinParams) -> FloatArray:
     """Expected Pearson r of two fully developed speckle patterns whose states differ by
-    du: |field correlation|^2 = exp(-du^2 / lambda^2) (used by the calibration)."""
+    du at the same envelope: |field correlation|^2 = exp(-du^2 / lambda^2). A change of
+    locality multiplies it by LocalityCorrelation (used by the calibration)."""
     du = np.asarray(delta_u, dtype=np.float64)
     return np.asarray(np.exp(-(du**2) / params.correlation_length**2), dtype=np.float64)
 

@@ -45,8 +45,9 @@ brightness does not imply a stable per-window response.
 
 Note (our digital twin, not a lab result): a phenomenological model fitted to these
 data (configs/worlds/lcc_twin.yaml, scripts/calibrate_lcc_twin.py) needs a fast component
-(fixed at 0.5 s; most of the change) plus a slow one of tens of seconds (11-45 s, poorly
-determined by one run) and a slow random drift. So 5-30 s dwells leave visible motion,
+(fixed at 0.5 s; most of the change) plus a slow one of about a minute (49-64 s in the
+two best fits, other fits up to hundreds of seconds: one run barely determines it) and a
+slow random drift. So 5-30 s dwells leave visible motion,
 while after ~5 slow constants (minutes) only drift remains.
 
 Open (lab): separate electrical history, illumination and drift (repeat identical

@@ -70,7 +70,8 @@ def test_kinetics_match_the_stability_run() -> None:
     stages, cross = script.read_stability(LAB)
     values = {name: np.array([float(getattr(p, name))]) for name in cal.KINETIC_NAMES[:-1]}
     values["drift_ratio"] = np.array([(p.drift_rate / p.correlation_length) ** 2])
-    per_stage, cross_r = cal.predict(stages, cross, values)
+    # the simulation's forward model: u and the envelope (D) both decorrelate the speckle
+    per_stage, cross_r = cal.predict(stages, cross, values, cal.LocalityCurves.from_params(p))
     errors = np.concatenate(
         [pred[0] - s.r_to_first for pred, s in zip(per_stage, stages, strict=True)]
     )

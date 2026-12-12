@@ -5,7 +5,7 @@ LLM-агент Scientist получает в системном промпте �
 знаний (поиска по статьям нет). Агент цитирует карточки по `card_id`; числа он не
 считает — все расчёты делает детерминированный код (`scientific_core`).
 
-- Карточек: 15; размер: 39400 символов; sha256: `b2bb99447029cb39433b5c9adaf78769f2f665ad51251fa316cac3002f86f70b`
+- Карточек: 15; размер: 39458 символов; sha256: `4878c0c7498ca30ee859884e155f869d7f8409a6d236e2ac0a6618c578d99568`
 - Источники: `data/knowledge/cards/*.md`. Первоисточники — три статьи в `data/papers/`
   (Delloye et al. 2023; Huang et al. 2021; Zhao & Chi 2020) и **неопубликованные
   материалы лаборатории** PhotonicsAI (ЕГУ): карточки с тегом `lab` и пометкой
@@ -58,7 +58,7 @@ LLM-агент Scientist получает в системном промпте �
 15. **Наши** пометки к LCC-карточкам (*Note (our simulation)* в `lcc_voltage_locality`,
     *Note (our digital twin)* в `lcc_settling_and_history`): разброс D между реализациями
     спекла и смещение её среднего ниже «огибающей»; две константы установления двойника
-    (0,5 с — зафиксирована, медленная 11–45 с — определена плохо). Плюс два новых факта из
+    (0,5 с — зафиксирована, медленная ~1 мин — определена плохо). Плюс два новых факта из
     данных лаборатории: ветка спуска снята только после 12 Vpp (*Open*); шаги вверх в
     retry02 декоррелируют картину сильнее шагов вниз.
 
@@ -489,8 +489,9 @@ brightness does not imply a stable per-window response.
 
 Note (our digital twin, not a lab result): a phenomenological model fitted to these
 data (configs/worlds/lcc_twin.yaml, scripts/calibrate_lcc_twin.py) needs a fast component
-(fixed at 0.5 s; most of the change) plus a slow one of tens of seconds (11-45 s, poorly
-determined by one run) and a slow random drift. So 5-30 s dwells leave visible motion,
+(fixed at 0.5 s; most of the change) plus a slow one of about a minute (49-64 s in the
+two best fits, other fits up to hundreds of seconds: one run barely determines it) and a
+slow random drift. So 5-30 s dwells leave visible motion,
 while after ~5 slow constants (minutes) only drift remains.
 
 Open (lab): separate electrical history, illumination and drift (repeat identical
