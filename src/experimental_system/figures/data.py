@@ -28,6 +28,7 @@ from experimental_system.scientific_core.evaluation import (
     series_points,
     split_slices,
 )
+from experimental_system.scientific_core.optics import CAMERA_MAX_COUNTS
 from experimental_system.scientific_core.signal import signal_quality
 
 FloatArray = npt.NDArray[np.float64]
@@ -391,6 +392,107 @@ def _signal(
     return SignalData(tuple(rows), thresholds)
 
 
+# --- registration ----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class RegistrationData:
+    """A camera frame with the detector windows on it (are the windows where they belong?)."""
+
+    image: FloatArray  # (H, W) camera frame
+    centres: FloatArray  # (K, 2) window centres (x, y) in image pixels; row k = detector k
+    half_window: float  # pixels from the centre to the window edge (1.5 for the lab's 3 x 3)
+    unit: str  # "counts" (simulation), "DN" (lab)
+    clip_level: float  # values >= clip_level are clipped
+    crop_half: int | None = None  # half side of the zoomed crops; None: frame only
+    simulated: bool = False  # windows are camera modes by construction
+
+    @property
+    def n_windows(self) -> int:
+        return int(self.centres.shape[0])
+
+    def _bounds(self, k: int) -> tuple[int, int, int, int]:
+        """Pixel index ranges [y0, y1) x [x0, x1) of window k (may leave the frame).
+
+        Pixel i spans [i - 0.5, i + 0.5]; the window spans centre +- half_window, so a
+        3 x 3 window around pixel (x, y) has half_window = 1.5.
+        """
+        x, y = self.centres[k]
+        h = self.half_window
+        return (
+            int(round(y - h + 0.5)),
+            int(round(y + h - 0.5)) + 1,
+            int(round(x - h + 0.5)),
+            int(round(x + h - 0.5)) + 1,
+        )
+
+    @property
+    def inside(self) -> BoolArray:
+        """(K,) window lies completely inside the frame."""
+        height, width = self.image.shape
+        out = []
+        for k in range(self.n_windows):
+            y0, y1, x0, x1 = self._bounds(k)
+            out.append(y0 >= 0 and x0 >= 0 and y1 <= height and x1 <= width)
+        return np.asarray(out, dtype=np.bool_)
+
+    def _pixels(self, k: int) -> FloatArray:
+        y0, y1, x0, x1 = self._bounds(k)
+        return self.image[max(y0, 0) : max(y1, 0), max(x0, 0) : max(x1, 0)]
+
+    @property
+    def window_means(self) -> FloatArray:
+        """(K,) mean value inside each window (NaN if the window is outside the frame)."""
+        return np.array(
+            [
+                float(px.mean()) if px.size else np.nan
+                for px in map(self._pixels, range(self.n_windows))
+            ]
+        )
+
+    @property
+    def clipped_pixels(self) -> int:
+        """Pixels at or above the clip level inside all windows."""
+        return sum(int((self._pixels(k) >= self.clip_level).sum()) for k in range(self.n_windows))
+
+
+def registration_data(
+    image: npt.ArrayLike,
+    centres: npt.ArrayLike,
+    *,
+    half_window: float,
+    unit: str,
+    clip_level: float = float(CAMERA_MAX_COUNTS),
+    crop_half: int | None = None,
+    simulated: bool = False,
+) -> RegistrationData:
+    img = np.asarray(image, dtype=np.float64)
+    c = np.asarray(centres, dtype=np.float64)
+    if img.ndim != 2:
+        raise ValueError(f"need a 2-D camera frame, got shape {img.shape}")
+    if c.ndim != 2 or c.shape[1] != 2:
+        raise ValueError(f"centres must be (K, 2) (x, y), got shape {c.shape}")
+    return RegistrationData(img, c, half_window, unit, clip_level, crop_half, simulated)
+
+
+def _registration_from_step(step: Step, load: ArrayLoader) -> RegistrationData | None:
+    """The simulated camera returns one value per mode on a square grid: each mode is one
+    detector window by construction. None if the frame is not a square grid."""
+    frame = np.asarray(load(array_ref(step, "frame")), dtype=np.float64).ravel()
+    side = math.isqrt(frame.size)
+    if side * side != frame.size:
+        return None
+    modes = np.arange(frame.size)
+    centres = np.stack([modes % side, modes // side], axis=1)
+    return registration_data(
+        frame.reshape(side, side),
+        centres,
+        half_window=0.5,
+        unit=step["frame"].unit or "counts",
+        simulated=True,
+    )
+
+
 # --- one iteration ---------------------------------------------------------------------------
 
 
@@ -404,6 +506,7 @@ class IterationData:
     series: list[tuple[str, SeriesData]] = field(default_factory=list)
     stability: list[tuple[str, StabilityData]] = field(default_factory=list)
     ising: list[tuple[str, IsingData]] = field(default_factory=list)
+    registration: list[tuple[str, RegistrationData]] = field(default_factory=list)
     signal: SignalData | None = None
 
 
@@ -444,6 +547,10 @@ def iteration_data(record: IterationRecord, load: ArrayLoader) -> IterationData:
             data.stability.append((name, _stability_from_step(step, load)))
         if "ising_replicas" in step:
             data.ising.append((name, _ising_from_step(step, load)))
+        if "frame" in step:  # a camera capture
+            reg = _registration_from_step(step, load)
+            if reg is not None:
+                data.registration.append((name, reg))
     signal = _signal(groups, labels, record.specification.success_criteria, load)
     return dataclasses.replace(data, signal=signal)
 

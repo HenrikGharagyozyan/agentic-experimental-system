@@ -1,20 +1,28 @@
 """Figure data agrees with the run's Metrics: one source of numbers for figures and tables."""
 
 from datetime import UTC, datetime
+from pathlib import Path
 
 import numpy as np
 import pytest
 
+from experimental_system.backends.simulation import SimulationBackend, SimulationWorld
+from experimental_system.devices import YamlDeviceRegistry
 from experimental_system.figures.data import (
     _step_names,
     criteria_data,
     iteration_data,
+    registration_data,
 )
 from experimental_system.schemas import ExecutionResult, ExecutionStatus, Measurement
 from experimental_system.schemas.task import SuccessCriterion
 from experimental_system.scientific_core import ising
 from experimental_system.scientific_core.evaluation import group_by_command
+from experimental_system.storage.run_store import RunStore
 from scenario_runs import ScenarioRunner
+from simhelpers import LASER_ON, cmd
+
+SIM_REGISTRY_PATH = Path(__file__).resolve().parents[1] / "configs/devices/simulation.yaml"
 
 
 def _values(run: ScenarioRunner, name: str, iteration: int) -> dict[str, float]:
@@ -165,3 +173,38 @@ def test_history_window_curve_decides(scenario_run: ScenarioRunner) -> None:
         assert trace.r_window[-1] == pytest.approx(trace.r_tail)  # the value that decides
         assert st.settle_window is not None
         assert trace.times[-1] - trace.times[trace.window_start] <= st.settle_window + 1e-9
+
+
+def test_registration_windows() -> None:
+    image = np.zeros((10, 20))
+    image[4:7, 9:12] = 100.0  # the 3 x 3 window around (x, y) = (10, 5)
+    image[0, 0] = 255.0
+    reg = registration_data(
+        image, [[10, 5], [0, 0], [19, 9], [25, 5]], half_window=1.5, unit="DN", clip_level=254
+    )
+    assert reg.n_windows == 4
+    assert reg.inside.tolist() == [True, False, False, False]  # edges and beyond the frame
+    assert reg.window_means[0] == pytest.approx(100.0)
+    assert np.isnan(reg.window_means[3])
+    assert reg.clipped_pixels == 1  # (0, 0) lies in the clipped corner window
+    with pytest.raises(ValueError, match="2-D"):
+        registration_data(np.zeros(5), [[0, 0]], half_window=0.5, unit="counts")
+    with pytest.raises(ValueError, match="centres"):
+        registration_data(image, [0, 0], half_window=0.5, unit="counts")
+
+
+def test_registration_from_simulated_capture(scenario_run: ScenarioRunner, tmp_path: Path) -> None:
+    store = RunStore(tmp_path, "capture")
+    backend = SimulationBackend(
+        YamlDeviceRegistry.from_file(SIM_REGISTRY_PATH), SimulationWorld(), store
+    )
+    result = backend.execute([*LASER_ON, cmd("sim_camera", "capture", step="s1")])
+    record = (
+        scenario_run("ising_ground_state").state.history[0].model_copy(update={"execution": result})
+    )
+    [(name, reg)] = iteration_data(record, store.load_array).registration
+    assert name == "s1" and reg.simulated
+    side = SimulationWorld().camera_grid_side
+    assert reg.image.shape == (side, side) and reg.n_windows == side * side
+    assert reg.inside.all()
+    assert reg.window_means == pytest.approx(reg.image.ravel())  # one window = one mode

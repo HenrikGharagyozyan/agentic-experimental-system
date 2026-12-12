@@ -19,6 +19,7 @@ from experimental_system.figures.data import (
     BLIND_SETS,
     CriteriaData,
     IsingData,
+    RegistrationData,
     SeriesData,
     SignalData,
     StabilityData,
@@ -669,3 +670,110 @@ def criteria(d: CriteriaData, title: str, path: Path) -> Path:
             ncols=2,
         )
         return style.save(fig, path, title)
+
+
+# --- registration ----------------------------------------------------------------------------
+
+
+def registration(d: RegistrationData, title: str, path: Path) -> Path:
+    """Camera frame with numbered detector windows; zoomed crops around each window."""
+    height, width = d.image.shape
+    vmax = max(float(d.image.max()), 1.0)
+    n = d.n_windows
+    crop_cols = min(n, 8)
+    crop_rows = -(-n // crop_cols) if d.crop_half is not None else 0
+    frame_w = 9.6
+    frame_h = min(6.0, max(2.5, frame_w * height / width))
+    if d.crop_half is None:  # frame only: width follows the frame's aspect ratio
+        frame_w = min(frame_w, max(4.0, frame_h * width / height))
+    with style.styled():
+        fig = style.new_figure(width=frame_w + 1.4, height=frame_h + 1.3 * crop_rows + 0.6)
+        grid = fig.add_gridspec(
+            1 + crop_rows, crop_cols, height_ratios=[frame_h] + [1.3] * crop_rows
+        )
+        ax = fig.add_subplot(grid[0, :])
+        image = ax.imshow(d.image, cmap="gray", vmin=0.0, vmax=vmax, interpolation="nearest")
+        ax.grid(False)
+        h = d.half_window
+        tiny = d.crop_half is not None  # small windows in a big frame
+        for k, (x, y) in enumerate(d.centres):
+            ax.add_patch(
+                Rectangle(
+                    (x - h, y - h),
+                    2 * h,
+                    2 * h,
+                    fill=False,
+                    edgecolor=style.SERIES[1],
+                    linewidth=1.2,
+                    zorder=4,
+                )
+            )
+            if tiny:  # a ring makes a 3 x 3 window visible in a full frame
+                ax.scatter(
+                    [x],
+                    [y],
+                    s=260,
+                    facecolor="none",
+                    edgecolor=style.SERIES[1],
+                    linewidth=1.2,
+                    zorder=4,
+                )
+            ax.annotate(
+                str(k),
+                xy=(x, y),
+                xytext=(10, 10) if tiny else (0, 0),
+                textcoords="offset points",
+                ha="center",
+                va="center",
+                fontsize=8 if tiny else 7,
+                color=style.INK,
+                bbox=_label_box(),
+                zorder=5,
+            )
+        unit = "mode" if d.simulated else "pixel"  # the simulated camera has one value per mode
+        ax.set_xlabel(f"Camera x ({unit})")
+        ax.set_ylabel(f"Camera y ({unit})")
+        bar = fig.colorbar(image, ax=ax, shrink=0.9)
+        bar.set_label(f"Camera signal ({d.unit})")
+        bar.outline.set_visible(False)
+        if d.crop_half is not None:
+            c = d.crop_half
+            for k in range(n):
+                cax = fig.add_subplot(grid[1 + k // crop_cols, k % crop_cols])
+                cax.set_xticks([])
+                cax.set_yticks([])
+                cax.grid(False)
+                for spine in cax.spines.values():
+                    spine.set_visible(False)
+                x, y = d.centres[k]
+                cx, cy = int(round(x)), int(round(y))
+                crop = np.full((2 * c + 1, 2 * c + 1), np.nan)
+                y0, x0 = cy - c, cx - c
+                sy0, sx0 = max(y0, 0), max(x0, 0)
+                sy1, sx1 = min(cy + c + 1, height), min(cx + c + 1, width)
+                if sy1 > sy0 and sx1 > sx0:
+                    crop[sy0 - y0 : sy1 - y0, sx0 - x0 : sx1 - x0] = d.image[sy0:sy1, sx0:sx1]
+                cax.imshow(
+                    crop,
+                    cmap="gray",
+                    vmin=0.0,
+                    vmax=vmax,
+                    interpolation="nearest",
+                    extent=(x0 - 0.5, x0 + 2 * c + 0.5, y0 + 2 * c + 0.5, y0 - 0.5),
+                )
+                cax.add_patch(
+                    Rectangle(
+                        (x - h, y - h),
+                        2 * h,
+                        2 * h,
+                        fill=False,
+                        edgecolor=style.SERIES[1],
+                        linewidth=1.5,
+                    )
+                )
+                cax.set_title(str(k), fontsize=8, color=style.INK, pad=2)
+        return style.save(fig, path, title)
+
+
+def _label_box() -> dict[str, object]:
+    return {"facecolor": style.SURFACE, "edgecolor": "none", "pad": 0.8, "alpha": 0.8}

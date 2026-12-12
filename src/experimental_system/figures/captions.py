@@ -14,6 +14,7 @@ from experimental_system.figures.data import (
     CriteriaData,
     FloatArray,
     IsingData,
+    RegistrationData,
     SeriesData,
     SignalData,
     StabilityData,
@@ -432,3 +433,59 @@ def criteria(d: CriteriaData) -> FigureText:
             "; ".join(rows) + ".",
         ),
     )
+
+
+# --- registration ----------------------------------------------------------------------------
+
+
+def registration(d: RegistrationData) -> FigureText:
+    k = d.n_windows
+    inside = int(d.inside.sum())
+    clipped = d.clipped_pixels
+    status = "all inside" if inside == k else f"{k - inside} outside the frame"
+    title = (
+        f"{k} detector windows on the camera frame: {status}, "
+        f"{'none clipped' if clipped == 0 else f'{clipped} clipped pixels'}"
+    )
+    height, width = d.image.shape
+    side = 2 * d.half_window
+    if d.simulated:
+        shown = (
+            f"Кадр симулированной камеры ({width}×{height} мод, {d.unit}) с номерами мод; "
+            "окно детектора здесь — одна мода."
+        )
+    else:
+        shown = (
+            f"Кадр камеры ({width}×{height} пикселей, {d.unit}) с наложенными окнами "
+            f"детекторов ({side:g}×{side:g} пикселя) и их номерами."
+        )
+    if d.crop_half is not None:
+        shown += (
+            f" Снизу — увеличенные фрагменты ±{d.crop_half} пикселей вокруг каждого окна в "
+            "одной шкале яркости."
+        )
+    read = (
+        "Номер окна — индекс детектора в массивах и таблицах (тот же, что на рисунках TM). "
+        "Окна должны лежать целиком внутри кадра и без насыщения. Яркость в окне зависит от "
+        "маски SLM (здесь одна маска), поэтому тёмное окно само по себе не ошибка "
+        "регистрации."
+    )
+    means = d.window_means[np.isfinite(d.window_means)]
+    conclusion = f"внутри кадра {inside} из {k} окон"
+    if means.size:
+        conclusion += (
+            f"; средний сигнал в окнах от {num(float(means.min()))} до "
+            f"{num(float(means.max()))} {d.unit} при среднем по кадру "
+            f"{num(float(d.image.mean()))} {d.unit}"
+        )
+    conclusion += (
+        "; насыщенных пикселей в окнах нет."
+        if clipped == 0
+        else f"; насыщенных пикселей в окнах {clipped} (порог {num(d.clip_level)} {d.unit})."
+    )
+    if d.simulated:
+        conclusion += (
+            " В симуляции окно детектора — это одна мода камеры, поэтому регистрация верна по "
+            "построению; рисунок показывает кадр и нумерацию мод."
+        )
+    return FigureText(title, _caption(shown, read, conclusion))

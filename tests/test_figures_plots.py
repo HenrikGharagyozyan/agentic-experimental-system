@@ -15,6 +15,7 @@ from experimental_system.figures.data import (
     TmData,
     criteria_data,
     iteration_data,
+    registration_data,
 )
 from experimental_system.schemas.task import SuccessCriterion
 from scenario_runs import ScenarioRunner
@@ -176,3 +177,30 @@ def test_criteria_figure_wraps_and_skips_missing(tmp_path: Path) -> None:
     )
     data = CriteriaData((0, 1, 2), series)
     assert_png(plots.criteria(data, captions.criteria(data).title, tmp_path / "c.png"))
+
+
+# --- registration ----------------------------------------------------------------------------
+
+
+def test_registration_figures(tmp_path: Path) -> None:
+    rng = np.random.default_rng(1)
+    frame = rng.integers(0, 256, (120, 260)).astype(np.float64)
+    centres = [[30 + 60 * (k % 4), 20 + 30 * (k // 4)] for k in range(16)]
+    lab_like = registration_data(
+        frame, centres, half_window=1.5, unit="DN", clip_level=254, crop_half=8
+    )
+    text = captions.registration(lab_like)
+    assert "16 detector windows" in text.title
+    assert_png(plots.registration(lab_like, text.title, tmp_path / "lab.png"))
+    side = 8
+    modes = np.arange(side * side)
+    sim = registration_data(
+        rng.uniform(0, 80, (side, side)),
+        np.stack([modes % side, modes // side], axis=1),
+        half_window=0.5,
+        unit="counts",
+        simulated=True,
+    )
+    text = captions.registration(sim)
+    assert "одна мода" in text.caption
+    assert_png(plots.registration(sim, text.title, tmp_path / "sim.png"))
