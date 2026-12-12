@@ -1,0 +1,473 @@
+"""The numbers behind every report figure, extracted deterministically from a run.
+
+No plotting here. Every value comes from the stored measurements and arrays through the
+same ``scientific_core`` functions that produce ``Metrics``, so a figure, its caption and
+the report tables cannot disagree. An LLM never touches these numbers.
+
+One dataclass per figure family; :func:`iteration_data` collects all of them for one
+iteration, :func:`criteria_data` the success criteria across iterations.
+"""
+
+import dataclasses
+import math
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+import numpy.typing as npt
+
+from experimental_system.schemas.execution import Measurement
+from experimental_system.schemas.state import ExperimentState, IterationRecord
+from experimental_system.schemas.task import SuccessCriterion
+from experimental_system.scientific_core import cell_stability, ising, metrics, tm_protocol
+from experimental_system.scientific_core.evaluation import (
+    array_ref,
+    group_by_command,
+    is_trusted_point,
+    series_points,
+    split_slices,
+)
+from experimental_system.scientific_core.signal import signal_quality
+
+FloatArray = npt.NDArray[np.float64]
+BoolArray = npt.NDArray[np.bool_]
+SpinArray = npt.NDArray[np.int8]
+ArrayLoader = Callable[[str], npt.NDArray[Any]]
+Step = dict[str, Measurement]
+
+BLIND_SETS = ("blind_full", "blind_half")
+
+
+# --- transmission matrix ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class TmData:
+    """One TM measured with the lab protocol: locality and blind-set quality per detector."""
+
+    power: FloatArray  # (M, N) [detector, input], every row sums to 1
+    local: FloatArray | None  # (M,) power from the detector's own input (square grids only)
+    r: dict[str, FloatArray]  # blind set -> (M,) Pearson r of measured vs predicted
+    flagged: dict[str, BoolArray]  # blind set -> (M,) detector has a large-residual flag
+    observed: dict[str, FloatArray]  # blind set -> (L, M) measured intensity
+    predicted: dict[str, FloatArray]  # blind set -> (L, M) predicted intensity
+    unit: str  # intensity unit ("counts" in simulation, "DN" in the lab)
+    gate_r: float = tm_protocol.GATE_R
+    reference_r: dict[str, FloatArray] | None = None  # the lab's own r (lab script only)
+
+    @property
+    def n_detectors(self) -> int:
+        return int(self.power.shape[0])
+
+    @property
+    def locality_d(self) -> float | None:
+        return None if self.local is None else float(self.local.mean())
+
+    @property
+    def min_r(self) -> FloatArray:
+        """(M,) the worse of the two blind sets per detector (the lab judges both)."""
+        return np.minimum(self.r["blind_full"], self.r["blind_half"])
+
+    @property
+    def worst(self) -> int:
+        return int(np.argmin(self.min_r))
+
+    @property
+    def best(self) -> int:
+        return int(np.argmax(self.min_r))
+
+    def passing(self, blind: str) -> int:
+        """Detectors with r >= gate on one blind set."""
+        return int((self.r[blind] >= self.gate_r).sum())
+
+
+def tm_data(
+    codes: npt.ArrayLike,
+    observed: npt.ArrayLike,
+    coefficients: npt.NDArray[Any],
+    split: Mapping[str, slice],
+    *,
+    unit: str = "counts",
+    reference_r: dict[str, FloatArray] | None = None,
+) -> TmData:
+    """Predict with the fitted TM and judge both blind sets, exactly as the metrics do."""
+    obs = np.asarray(observed, dtype=np.float64)
+    prediction = tm_protocol.predict(
+        tm_protocol.field(np.asarray(codes, dtype=np.uint8)), coefficients
+    )
+    train = obs[split["train"]]
+    r, flagged, measured, predicted = {}, {}, {}, {}
+    for blind in BLIND_SETS:
+        o = obs[split[blind]]
+        p = np.asarray(prediction[split[blind]], dtype=np.float64)
+        quality = tm_protocol.blind_quality(o, p, train)
+        r[blind] = quality.r
+        flagged[blind] = quality.flags.any(axis=0)
+        measured[blind], predicted[blind] = o, p
+    power = tm_protocol.coupling_power(coefficients)
+    square = power.shape[0] == power.shape[1]
+    return TmData(
+        power=power,
+        local=tm_protocol.local_power(power) if square else None,
+        r=r,
+        flagged=flagged,
+        observed=measured,
+        predicted=predicted,
+        unit=unit,
+        reference_r=reference_r,
+    )
+
+
+def _tm_from_step(step: Step, load: ArrayLoader) -> TmData:
+    return tm_data(
+        load(array_ref(step, "tm_codes")),
+        load(array_ref(step, "tm_observed")),
+        load(array_ref(step, "tm_coefficients")),
+        split_slices(step),
+        unit=step["tm_observed"].unit or "a.u.",
+    )
+
+
+@dataclass(frozen=True)
+class TmCorrelationData:
+    """A TM retrieved in simulation, compared with the ground truth row by row."""
+
+    r: FloatArray  # (M,) |<t_hat, t>| / (|t_hat| |t|) per output (phase-invariant)
+
+    @property
+    def mean(self) -> float:
+        return float(self.r.mean())
+
+
+def _tm_correlation_from_step(step: Step, load: ArrayLoader) -> TmCorrelationData:
+    estimate = load(array_ref(step, "tm_estimate"))
+    truth = load(array_ref(step, "tm_reference"))
+    return TmCorrelationData(r=metrics.row_correlations(estimate, truth))
+
+
+# --- voltage series --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SeriesPoint:
+    label: str
+    voltage: float  # Vpp
+    up: bool  # reached from below
+    locality_d: float | None
+    correlation_gate: bool | None  # None: no TM at this point
+    joint_gate: bool | None
+    outside: bool  # above the validated voltage range
+    trusted: bool
+
+
+@dataclass(frozen=True)
+class SeriesData:
+    points: tuple[SeriesPoint, ...]
+    hysteresis_gap: float | None
+
+    @property
+    def trusted(self) -> int:
+        return sum(p.trusted for p in self.points)
+
+    @property
+    def has_tm(self) -> bool:
+        return any(p.correlation_gate is not None for p in self.points)
+
+    @property
+    def trusted_locality(self) -> list[float]:
+        return [p.locality_d for p in self.points if p.trusted and p.locality_d is not None]
+
+
+def _gate(values: Mapping[str, float], name: str) -> bool | None:
+    return None if name not in values else values[name] == 1.0
+
+
+def _series_from_step(step: Step, load: ArrayLoader) -> SeriesData:
+    points = []
+    for label, v in series_points(step, load):
+        points.append(
+            SeriesPoint(
+                label=label,
+                voltage=v["voltage"],
+                up=v["approach"] > 0,
+                locality_d=v.get("locality_d"),
+                correlation_gate=_gate(v, "correlation_gate"),
+                joint_gate=_gate(v, "joint_gate"),
+                outside=v["outside_validated_range"] == 1.0,
+                trusted=is_trusted_point(v),
+            )
+        )
+    with_d = [p for p in points if p.locality_d is not None]
+    gap = cell_stability.hysteresis_gap(
+        [p.voltage for p in with_d],
+        [1 if p.up else -1 for p in with_d],
+        [p.locality_d for p in with_d if p.locality_d is not None],
+        [p.trusted for p in with_d],
+    )
+    return SeriesData(points=tuple(points), hysteresis_gap=gap)
+
+
+# --- cell stability --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class StabilityTrace:
+    label: str  # "record", "from below", "from above"
+    times: FloatArray  # (K,) s since the start of the record
+    r_first: FloatArray  # (K,) r of every frame vs the first one
+    r_tail: float  # r that decides "settled" (end vs start of the settle window)
+    settled: bool
+
+
+@dataclass(frozen=True)
+class StabilityData:
+    traces: tuple[StabilityTrace, ...]
+    r_settled: float
+    settle_window: float | None  # s; None: the whole record decides
+
+
+def _trace(
+    label: str,
+    frames: npt.NDArray[Any],
+    times: FloatArray,
+    r_settled: float,
+    settle_window: float | None,
+) -> StabilityTrace:
+    to_first, _ = cell_stability.frame_correlations(frames)
+    st = cell_stability.stability(
+        frames, r_settled, times if settle_window is not None else None, settle_window
+    )
+    r_tail = st.stability_r_tail if settle_window is not None else st.stability_r
+    return StabilityTrace(label, times, to_first, r_tail, st.settled)
+
+
+def _stability_from_step(step: Step, load: ArrayLoader) -> StabilityData:
+    r_settled = step["r_settled"].value
+    times = np.asarray(load(array_ref(step, "stability_times")), dtype=np.float64)
+    if "history_frames" in step:  # voltage_history: one record per approach
+        window = step["settle_window"].value
+        history = load(array_ref(step, "history_frames"))
+        approach = load(array_ref(step, "series_approach"))
+        traces = tuple(
+            _trace("from below" if a > 0 else "from above", frames, times, r_settled, window)
+            for frames, a in zip(history, approach, strict=True)
+        )
+        return StabilityData(traces, r_settled, window)
+    frames = load(array_ref(step, "stability_frames"))
+    return StabilityData((_trace("record", frames, times, r_settled, None),), r_settled, None)
+
+
+# --- Ising -----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class IsingData:
+    """One optimisation run: measured signal per step, exact energies of the final spins."""
+
+    trajectories: FloatArray  # (R, K) best-so-far measured target signal per replica
+    signal_unit: str | None
+    energies: FloatArray  # (R,) H = -s^T J s of every replica's final spins (model units)
+    best: int  # replica with the lowest energy
+    energy_min: float | None  # exact ground-state energy (N <= ising.MAX_EXACT_SPINS)
+    best_spins: SpinArray  # (N,)
+    ground_spins: SpinArray | None  # (N,) aligned to best_spins by the global flip
+    overlap: float | None  # |q| between the best replica and the ground state
+
+    @property
+    def n_spins(self) -> int:
+        return int(self.best_spins.size)
+
+    @property
+    def grid_side(self) -> int | None:
+        side = math.isqrt(self.n_spins)
+        return side if side * side == self.n_spins else None
+
+    @property
+    def energy_gap(self) -> float | None:
+        if self.energy_min is None or self.energy_min == 0:
+            return None
+        return ising.relative_energy_gap(float(self.energies[self.best]), self.energy_min)
+
+    @property
+    def at_minimum(self) -> int:
+        """Replicas whose energy equals the exact minimum (to rounding)."""
+        if self.energy_min is None:
+            return 0
+        tol = 1e-9 * max(1.0, abs(self.energy_min))
+        return int((self.energies <= self.energy_min + tol).sum())
+
+
+def _ising_from_step(step: Step, load: ArrayLoader) -> IsingData:
+    replicas = load(array_ref(step, "ising_replicas")).astype(np.int8)
+    trajectories = np.asarray(load(array_ref(step, "ising_trajectories")), dtype=np.float64)
+    targets = [int(t) for t in load(array_ref(step, "ising_targets"))]
+    coupling = ising.coupling_matrix(load(array_ref(step, "tm_reference")), targets)
+    energies = ising.energy(coupling, replicas)
+    best = int(np.argmin(energies))
+    best_spins = replicas[best]
+    e_min: float | None = None
+    ground: SpinArray | None = None
+    overlap: float | None = None
+    if replicas.shape[1] <= ising.MAX_EXACT_SPINS:
+        e_min, ground = ising.exact_ground_state(coupling)
+        q = ising.overlap(best_spins, ground)
+        if q < 0:  # H(s) = H(-s): show the ground state in the best replica's sign
+            ground = (-ground).astype(np.int8)
+        overlap = abs(q)
+    unit = step["best_target_signal"].unit if "best_target_signal" in step else None
+    return IsingData(
+        trajectories=trajectories,
+        signal_unit=unit,
+        energies=np.asarray(energies, dtype=np.float64),
+        best=best,
+        energy_min=e_min,
+        best_spins=best_spins,
+        ground_spins=ground,
+        overlap=overlap,
+    )
+
+
+# --- signal quality --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SignalRow:
+    label: str  # "s4 calibrate"
+    snr: float
+    signal_level: float  # fraction of the 8-bit range
+    saturation: float | None  # fraction of clipped values in that procedure
+
+
+@dataclass(frozen=True)
+class SignalData:
+    rows: tuple[SignalRow, ...]
+    thresholds: dict[str, SuccessCriterion] = field(default_factory=dict)  # metric -> criterion
+
+
+SIGNAL_METRICS = ("snr", "signal_level", "saturation_fraction")
+
+
+def _signal(
+    groups: Mapping[str, Step],
+    labels: Mapping[str, str],
+    criteria: Sequence[SuccessCriterion],
+    load: ArrayLoader,
+) -> SignalData | None:
+    rows = []
+    for name, step in groups.items():
+        if "noise_frames" not in step or "noise_modes" not in step:
+            continue
+        q = signal_quality(
+            load(array_ref(step, "noise_frames")), load(array_ref(step, "noise_modes"))
+        )
+        sat = step["saturation_fraction"].value if "saturation_fraction" in step else None
+        rows.append(SignalRow(labels.get(name, name), q.snr, q.signal_level, sat))
+    if not rows:
+        return None
+    thresholds = {c.metric: c for c in criteria if c.metric in SIGNAL_METRICS}
+    return SignalData(tuple(rows), thresholds)
+
+
+# --- one iteration ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class IterationData:
+    """Everything one iteration can show. Lists hold (step name, data) in execution order."""
+
+    iteration: int
+    tm: list[tuple[str, TmData]] = field(default_factory=list)
+    tm_correlation: list[tuple[str, TmCorrelationData]] = field(default_factory=list)
+    series: list[tuple[str, SeriesData]] = field(default_factory=list)
+    stability: list[tuple[str, StabilityData]] = field(default_factory=list)
+    ising: list[tuple[str, IsingData]] = field(default_factory=list)
+    signal: SignalData | None = None
+
+
+def _step_names(groups: Mapping[str, Step]) -> dict[str, str]:
+    """Group key -> unique file-friendly name: the step id, "s4_2" if a step repeats."""
+    names: dict[str, str] = {}
+    seen: dict[str, int] = {}
+    for key, step in groups.items():
+        step_id = next((m.step_id for m in step.values() if m.step_id), None) or key.strip(":")
+        seen[step_id] = seen.get(step_id, 0) + 1
+        names[key] = step_id if seen[step_id] == 1 else f"{step_id}_{seen[step_id]}"
+    return names
+
+
+def iteration_data(record: IterationRecord, load: ArrayLoader) -> IterationData:
+    """Extract the figure data of one iteration (empty if nothing was executed)."""
+    if record.execution is None:
+        return IterationData(iteration=record.iteration)
+    groups = group_by_command(record.execution)
+    names = _step_names(groups)
+    actions = {s.step_id: s.action for s in record.plan.steps} if record.plan else {}
+    data = IterationData(iteration=record.iteration)
+    labels: dict[str, str] = {}
+    for key, step in groups.items():
+        name = names[key]
+        step_id = next((m.step_id for m in step.values() if m.step_id), None)
+        action = actions.get(step_id) if step_id else None
+        labels[key] = f"{name} {action}" if action else name
+        if "tm_coefficients" in step:
+            data.tm.append((name, _tm_from_step(step, load)))
+        elif "tm_estimate" in step and "tm_reference" in step:
+            data.tm_correlation.append((name, _tm_correlation_from_step(step, load)))
+        if "series_voltages" in step:
+            series = _series_from_step(step, load)
+            if series.has_tm:
+                data.series.append((name, series))
+        if "stability_times" in step:
+            data.stability.append((name, _stability_from_step(step, load)))
+        if "ising_replicas" in step:
+            data.ising.append((name, _ising_from_step(step, load)))
+    signal = _signal(groups, labels, record.specification.success_criteria, load)
+    return dataclasses.replace(data, signal=signal)
+
+
+# --- across iterations -----------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CriterionSeries:
+    criterion: SuccessCriterion  # as stated in the last iteration that checked it
+    observed: tuple[float | None, ...]  # per iteration; None: metric not produced
+    passed: tuple[bool | None, ...]  # per iteration; None: not checked in that iteration
+
+
+@dataclass(frozen=True)
+class CriteriaData:
+    iterations: tuple[int, ...]
+    series: tuple[CriterionSeries, ...]
+
+    @property
+    def first_all_met(self) -> int | None:
+        """First iteration where every criterion was checked and passed."""
+        for i, it in enumerate(self.iterations):
+            if self.series and all(s.passed[i] is True for s in self.series):
+                return it
+        return None
+
+
+def criteria_data(state: ExperimentState) -> CriteriaData | None:
+    """Success criteria over the iterations (None if no iteration produced metrics)."""
+    records = [r for r in state.history if r.metrics is not None and r.metrics.criteria]
+    if not records:
+        return None
+    order: dict[str, SuccessCriterion] = {}
+    for r in records:
+        assert r.metrics is not None
+        for c in r.metrics.criteria:
+            order[c.criterion.metric] = c.criterion
+    series = []
+    for metric, criterion in order.items():
+        observed: list[float | None] = []
+        passed: list[bool | None] = []
+        for r in records:
+            assert r.metrics is not None
+            hit = next((c for c in r.metrics.criteria if c.criterion.metric == metric), None)
+            observed.append(r.metrics.values.get(metric))
+            passed.append(None if hit is None else hit.passed)
+        series.append(CriterionSeries(criterion, tuple(observed), tuple(passed)))
+    return CriteriaData(tuple(r.iteration for r in records), tuple(series))
