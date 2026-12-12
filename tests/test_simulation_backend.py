@@ -345,10 +345,10 @@ def test_set_voltage_switches_on_and_waits(
     result = backend.execute([cmd("sim_generator", "set_voltage", amplitude=(3.0, "Vpp"))])
     assert result.status is ExecutionStatus.SUCCESS, result.errors
     assert backend.generator_on and backend.generator_amplitude == 3.0
-    assert backend.clock_s == pytest.approx(60.0)  # registry default dwell
+    assert backend.clock_s == pytest.approx(120.0)  # registry default dwell (the lab: 2 min)
     backend.execute([cmd("sim_generator", "set_output", enabled=False, dwell=(300.0, "s"))])
     assert not backend.generator_on
-    assert backend.clock_s == pytest.approx(360.0)
+    assert backend.clock_s == pytest.approx(420.0)
 
 
 @pytest.mark.parametrize(("amplitude", "unit"), [(12.5, "Vpp"), (0.05, "Vpp"), (3.0, "V")], ids=str)

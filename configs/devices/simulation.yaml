@@ -12,7 +12,12 @@ notice: "simulation only — not real hardware values"
 devices:
   - device_id: sim_laser
     kind: laser
-    description: "Simulated CW laser. Output power scales all intensities linearly."
+    description: >-
+      Simulated CW laser. Output power scales all intensities linearly. Power values here
+      are NOMINAL simulation units (mW, only a relative scale for the simulated camera), not
+      the lab's laser: the lab works at 1.0-2.5 W only, never below or above
+      (docs/lab/LAB_ANSWERS.md). Real limits will be in configs/devices/lab.yaml after
+      human verification.
     operations:
       - name: set_emission
         description: "Switch laser emission on or off. With emission off the camera sees only noise."
@@ -63,7 +68,7 @@ devices:
           else is measured. The cell needs time to settle after every voltage change.
         parameters:
           - {name: amplitude, kind: float, unit: Vpp, minimum: 0.1, maximum: 12.0}
-          - {name: dwell, kind: float, unit: s, minimum: 0.0, maximum: 3600.0, required: false, default: 60.0, description: "wait after the change (the lab used 15-900 s; no validated settle time exists)"}
+          - {name: dwell, kind: float, unit: s, minimum: 0.0, maximum: 3600.0, required: false, default: 120.0, description: "wait after the change (the lab: 2 min is enough)"}
 
   - device_id: sim_camera
     kind: camera
@@ -132,8 +137,20 @@ devices:
           - {name: noise_repeats, kind: int, minimum: 5, maximum: 64, required: false, default: 8, description: "repeated frames of the focus mask for the signal/noise estimate (snr, signal_level); diagnostic only, does not average or improve the measurement"}
           - {name: seed, kind: int, minimum: 0, maximum: 1000000, required: false, default: 0}
 
-      # --- LC cell procedures. Every generator move inside them is a set_voltage command
-      # checked by the Safety Validator, so they can never leave sim_generator's range.
+      # --- LC cell procedures. Every generator command inside them (set_output,
+      # set_voltage) is checked by the Safety Validator, so they can never leave
+      # sim_generator's range.
+      - name: reset_cell
+        description: >-
+          The lab's standard cell preparation (docs/lab/LAB_ANSWERS.md): generator output
+          OFF (CH1 disabled) for off_time seconds, then set_voltage to target and wait
+          dwell seconds. Clears the voltage history: the cell arrives at target from OFF
+          (ascending branch), not from a previous higher voltage.
+        parameters:
+          - {name: target, kind: float, unit: Vpp, minimum: 0.1, maximum: 12.0}
+          - {name: off_time, kind: float, unit: s, minimum: 0.0, maximum: 3600.0, required: false, default: 120.0, description: "OFF period (the lab: 2 min)"}
+          - {name: dwell, kind: float, unit: s, minimum: 0.0, maximum: 3600.0, required: false, default: 120.0, description: "wait at target (the lab: 2 min is enough)"}
+
       - name: qualify_cell
         description: >-
           Is the cell settled? Show one fixed reference mask and capture a frame every
@@ -163,8 +180,8 @@ devices:
           - {name: v_max, kind: float, unit: Vpp, minimum: 0.1, maximum: 12.0}
           - {name: n_points, kind: int, minimum: 2, maximum: 25}
           - {name: direction, kind: choice, choices: [up, down, up_down], required: false, default: up}
-          - {name: dwell, kind: float, unit: s, minimum: 0.0, maximum: 3600.0, required: false, default: 60.0, description: "wait after each voltage step before its TM (the lab: 15-300 s)"}
-          - {name: first_dwell, kind: float, unit: s, minimum: 0.0, maximum: 3600.0, required: false, default: 120.0, description: "wait before the first point (the lab: 120-300 s)"}
+          - {name: dwell, kind: float, unit: s, minimum: 0.0, maximum: 3600.0, required: false, default: 120.0, description: "wait after each voltage step before its TM (the lab: 2 min is enough)"}
+          - {name: first_dwell, kind: float, unit: s, minimum: 0.0, maximum: 3600.0, required: false, default: 120.0, description: "wait before the first point (the lab: 2 min is enough)"}
           - {name: train_ratio, kind: float, minimum: 2.0, maximum: 64.0, required: false, default: 48.0, description: "number of train masks / N"}
           - {name: n_validation, kind: int, minimum: 16, maximum: 1024, required: false, default: 128}
           - {name: n_blind, kind: int, minimum: 16, maximum: 1024, required: false, default: 192, description: "masks in EACH of the two blind sets"}
@@ -185,7 +202,7 @@ devices:
           - {name: target, kind: float, unit: Vpp, minimum: 0.1, maximum: 12.0}
           - {name: low, kind: float, unit: Vpp, minimum: 0.1, maximum: 12.0, required: false, default: 0.1, description: "preparing voltage below the target"}
           - {name: high, kind: float, unit: Vpp, minimum: 0.1, maximum: 12.0, required: false, default: 12.0, description: "preparing voltage above the target (the lab's descending curve was measured after 12 Vpp)"}
-          - {name: prepare_dwell, kind: float, unit: s, minimum: 0.0, maximum: 3600.0, required: false, default: 300.0}
+          - {name: prepare_dwell, kind: float, unit: s, minimum: 0.0, maximum: 3600.0, required: false, default: 120.0, description: "wait at the preparing voltage (the lab: 2 min is enough)"}
           - {name: duration, kind: float, unit: s, minimum: 5.0, maximum: 1800.0, required: false, default: 300.0, description: "record at the target after each approach (the lab: 300 s)"}
           - {name: frame_interval, kind: float, unit: s, minimum: 0.1, maximum: 60.0, required: false, default: 0.5}
           - {name: r_settled, kind: float, minimum: 0.5, maximum: 0.999, required: false, default: 0.9}

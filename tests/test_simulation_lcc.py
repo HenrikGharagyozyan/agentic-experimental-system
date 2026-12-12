@@ -294,8 +294,58 @@ def test_procedure_moves_are_validated_against_the_generator(tmp_path: Path) -> 
     )
     result = backend.execute([*LASER_ON, sweep])
     assert result.status is ExecutionStatus.PARTIAL
-    assert "generator move rejected by safety validator" in result.errors[0].message
+    assert "generator command rejected by safety validator" in result.errors[0].message
     assert backend.generator_amplitude <= 5.0
+
+
+def _reset(target: float) -> DeviceCommand:
+    return cmd("procedures", "reset_cell", target=(target, "Vpp"))
+
+
+def test_reset_cell_clears_the_history(sim_registry: YamlDeviceRegistry, tmp_path: Path) -> None:
+    """The lab's reset (OFF 2 min -> V -> 2 min) brings the cell to V from OFF, i.e. on the
+    ascending branch, whatever voltage it was at before."""
+    up_d = lt.equilibrium(PARAMS, 3.0, "up")[1]
+    down_d = lt.equilibrium(PARAMS, 3.0, "down")[1]
+    assert up_d - down_d > 0.1  # the twin's hysteresis at 3 Vpp
+
+    descended, _ = _backend(sim_registry, tmp_path / "a")
+    _set(descended, 8.0, 3600.0)
+    _set(descended, 3.0, 120.0)
+    assert descended.locality == pytest.approx(down_d, abs=0.03)
+
+    reset, _ = _backend(sim_registry, tmp_path / "b")
+    _set(reset, 8.0, 3600.0)
+    start = reset.clock_s
+    result = reset.execute([_reset(3.0)])
+    assert result.status is ExecutionStatus.SUCCESS, result.errors
+    assert reset.clock_s - start == pytest.approx(240.0)  # registry defaults: 120 s + 120 s
+    duration = next(m.value for m in result.measurements if m.name == "reset_duration")
+    assert duration == pytest.approx(240.0)
+    assert reset.generator_on and reset.generator_amplitude == pytest.approx(3.0)
+    # Residual relaxation after 2 min is a few per cent of the jump (tau_slow ~ 64 s).
+    assert reset.locality == pytest.approx(up_d, abs=0.03)
+
+
+def test_reset_cell_is_validated(tmp_path: Path, sim_registry: YamlDeviceRegistry) -> None:
+    backend, _ = _backend(sim_registry, tmp_path / "a")
+    result = backend.execute([_reset(12.5)])
+    assert result.status is not ExecutionStatus.SUCCESS
+    assert "safety validator" in result.errors[0].message
+
+    document = YamlDeviceRegistry.from_file(REPO / "configs/devices/simulation.yaml").document
+    data = document.model_dump(mode="json")
+    for device in data["devices"]:
+        if device["device_id"] == "sim_generator":
+            for op in device["operations"]:
+                for spec in op["parameters"]:
+                    if spec["name"] == "amplitude":
+                        spec["maximum"] = 5.0
+    registry = YamlDeviceRegistry(RegistryDocument.model_validate(data))
+    narrow, _ = _backend(registry, tmp_path / "b")
+    result = narrow.execute([_reset(8.0)])
+    assert "generator command rejected by safety validator" in result.errors[0].message
+    assert narrow.generator_amplitude <= 5.0
 
 
 def test_voltage_history_two_approaches(sim_registry: YamlDeviceRegistry, tmp_path: Path) -> None:

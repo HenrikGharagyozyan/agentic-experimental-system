@@ -26,6 +26,7 @@ def test_procedures_are_a_virtual_device(sim_registry: YamlDeviceRegistry) -> No
         "calibrate_transmission_matrix",
         "run_ising_optimization",
         "focus",
+        "reset_cell",
         "qualify_cell",
         "tm_voltage_sweep",
         "voltage_history",

@@ -308,6 +308,7 @@ class SimulationBackend:
             ("procedures", "calibrate_transmission_matrix"): self._calibrate,
             ("procedures", "run_ising_optimization"): self._run_ising,
             ("procedures", "focus"): self._focus,
+            ("procedures", "reset_cell"): self._reset_cell,
             ("procedures", "qualify_cell"): self._qualify_cell,
             ("procedures", "tm_voltage_sweep"): self._tm_voltage_sweep,
             ("procedures", "voltage_history"): self._voltage_history,
@@ -845,30 +846,37 @@ class SimulationBackend:
 
     # --- LC cell procedures (stability, voltage series) ---------------------------------------
 
-    def _move_generator(self, step: str, vpp: float, dwell: float) -> None:
-        """A procedure moves the generator: the command is validated like any other, so a
-        procedure can never drive the cell outside the registry's range."""
-        units = {
-            name: spec.unit if spec else None
-            for name in ("amplitude", "dwell")
-            for spec in [parameter_spec(self._registry, "sim_generator", "set_voltage", name)]
-        }
+    def _generator_command(self, step: str, operation: str, values: dict[str, ScalarValue]) -> None:
+        """A procedure drives the generator: the command is validated like any other, so a
+        procedure can never take the cell outside the registry's range."""
+        parameters = {}
+        for name, value in values.items():
+            spec = parameter_spec(self._registry, "sim_generator", operation, name)
+            parameters[name] = CommandParam(value=value, unit=spec.unit if spec else None)
         command = DeviceCommand(
-            step_id=step,
-            device_id="sim_generator",
-            operation="set_voltage",
-            parameters={
-                "amplitude": CommandParam(value=round(vpp, 3), unit=units["amplitude"]),
-                "dwell": CommandParam(value=dwell, unit=units["dwell"]),
-            },
+            step_id=step, device_id="sim_generator", operation=operation, parameters=parameters
         )
         check = self._validator.validate(command)
         if not check.accepted:
             reasons = "; ".join(v.message for v in check.violations)
-            raise ProcedureError(f"generator move rejected by safety validator: {reasons}")
+            raise ProcedureError(f"generator command rejected by safety validator: {reasons}")
         if "sim_generator" in self._world.offline_devices:
             raise ProcedureError("device 'sim_generator' is offline")
         self._dispatch(command)
+
+    def _move_generator(self, step: str, vpp: float, dwell: float) -> None:
+        self._generator_command(step, "set_voltage", {"amplitude": round(vpp, 3), "dwell": dwell})
+
+    def _reset_cell(self, step: str, p: dict[str, ScalarValue]) -> _Output:
+        """The lab's reset: output OFF for off_time, then target and dwell."""
+        start = self.clock_s
+        self._generator_command(
+            step, "set_output", {"enabled": False, "dwell": float(p["off_time"])}
+        )
+        self._move_generator(step, float(p["target"]), float(p["dwell"]))
+        return _Output(
+            [self._m(step, "procedures", "reset_duration", self.clock_s - start, unit="s")]
+        )
 
     def _reference_mask(self, seed: int) -> FloatArray:
         rng = np.random.default_rng([seed, 7])
