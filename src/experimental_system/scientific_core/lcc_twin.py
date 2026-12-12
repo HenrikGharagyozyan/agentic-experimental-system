@@ -8,9 +8,10 @@ State of the cell = a scalar configuration coordinate u (in Vpp-equivalent units
 the equilibrium locality D it relaxes to, and the branch it is on:
 - branch "up" (the last setpoint change was an increase, or came from OFF):
   u* = V, D* = D_up(V);
-- branch "down" (the last change was a decrease): u* = V + hysteresis_offset,
-  D* = D_down(V); D_down was measured only after a 12 Vpp excursion and is used for any
-  reversal (open question);
+- branch "down" (the last change was a decrease): u* = down_gain * V + hysteresis_offset,
+  D* = D_down(V). down_gain < 1 means the speckle responds less to the voltage on the
+  way down, as the lab's stability data show. D_down was measured only after a 12 Vpp
+  excursion and is used for any reversal (open question);
 - "off" (generator output disabled, NOT 0.1 Vpp): u* = off_coordinate, D* = off_d.
 After a setpoint change u and D relax to (u*, D*) with
     k(t) = a exp(-t / tau_fast) + (1 - a) exp(-t / tau_slow)
@@ -50,7 +51,8 @@ class LccTwinParams(Contract):
     down_d: list[float] = Field(min_length=2)
     off_d: float = Field(gt=0, le=1)
     off_coordinate: float  # u of the OFF state, Vpp-equivalent
-    hysteresis_offset: float  # u*(down) - u*(up) at the same setpoint, Vpp-equivalent
+    hysteresis_offset: float  # u*(down) = down_gain * V + hysteresis_offset
+    down_gain: float = Field(default=1.0, ge=0)  # d u*(down) / dV
     fast_fraction: float = Field(ge=0, le=1)
     tau_fast_s: float = Field(gt=0)
     tau_slow_s: float = Field(gt=0)
@@ -95,7 +97,7 @@ def equilibrium(
     if branch == "up":
         return setpoint, float(np.interp(setpoint, params.up_vpp, params.up_d))
     d = float(np.interp(setpoint, params.down_vpp, params.down_d))
-    return setpoint + params.hysteresis_offset, d
+    return params.down_gain * setpoint + params.hysteresis_offset, d
 
 
 def relaxation(params: LccTwinParams, elapsed_s: float) -> float:

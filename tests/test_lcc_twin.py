@@ -140,3 +140,12 @@ def test_analytic_correlations() -> None:
     assert lt.drift_correlation(0.0, p) == pytest.approx(1.0)
     expected = 1 / math.sqrt(1 + 2 * 0.005**2 * 600 / 0.25)
     assert lt.drift_correlation(600.0, p) == pytest.approx(expected)
+
+
+def test_down_gain_scales_the_descending_coordinate() -> None:
+    """down_gain < 1: on the way down u (and so the speckle) moves less per volt."""
+    p = _params(down_gain=0.1, hysteresis_offset=1.5)
+    assert lt.equilibrium(p, 2.0, "down")[0] == pytest.approx(1.7)
+    assert lt.equilibrium(p, 1.0, "down")[0] == pytest.approx(1.6)
+    assert lt.equilibrium(p, 2.0, "up")[0] == 2.0  # the up branch is unchanged
+    assert _params().down_gain == 1.0  # default: same slope as up
