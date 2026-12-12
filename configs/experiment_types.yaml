@@ -11,6 +11,14 @@
 #   planned         - described, not runnable yet (no procedure / no metric in
 #                     scientific_core). Lab types come from docs/lab/experiments_overview.md
 #                     §7 (unpublished lab material; kept local, see .gitignore).
+#   out_of_scope    - the lab decided not to do it in this system (docs/lab/LAB_ANSWERS.md,
+#                     12 Dec 2026: no RC). Kept for the record; the Scientist must not
+#                     choose it (enforced in code).
+#
+# priority (default main):
+#   main - the lab's main cycle: registration/capture check -> TM -> Ising;
+#   low  - runs, but only outside the main cycle, when a task asks for it explicitly
+#          (cell stability, hysteresis).
 #
 # success_criteria: ONLY metrics of scientific_core/catalog.py (checked by the loader).
 # lab_acceptance:   the lab's own rule as text; not checked in code.
@@ -122,13 +130,17 @@ types:
     goal: >-
       Decide whether the LC cell is stationary enough at a voltage after a known history
       to take a TM or RC run, and fix the exposure for that state.
-    status: planned
+    status: implemented
+    priority: low
     inputs:
       - voltage, frequency, exact voltage history and dwell time
       - fixed mask and reference bank
     outputs:
       - fixed-pattern r against first / last / previous frame over time
       - SNR, brightness, clipping; selected exposure
+    success_criteria:
+      - {metric: settled, op: ">=", target: 1, description: "fixed-mask r(last, first) >= r_settled over the window"}
+      - {metric: saturation_fraction, op: "<=", target: 0.01, description: "no clipping"}
     lab_acceptance: >-
       Decision by a stability window fixed in advance; on failure a saved
       "qualification failed" result, never a silent retry.
@@ -136,8 +148,11 @@ types:
       - docs/lab/experiments_overview.md §7 row 2
       - knowledge cards lcc_settling_and_history, lab_capture_and_registration
     notes:
-      - snr and saturation_fraction exist in scientific_core, but the fixed-pattern
-        stability r does not yet.
+      - Runs in simulation as sim_generator.set_voltage (dwell) + procedures.qualify_cell on
+        the LC cell twin (medium lcc; scenario lc_cell_qualification_dwell). Exposure
+        selection and SNR of the record are not reported yet.
+      - Low priority (LAB_ANSWERS.md) - outside the main cycle, only when needed; the lab's
+        standard preparation is reset_cell (OFF 2 min -> V -> 2 min).
 
   - type_id: tm_single_point
     title: TM retrieval at one LC cell state (lab protocol)
@@ -172,31 +187,42 @@ types:
     goal: >-
       Map how the TM (locality D, blind quality) changes with voltage along a declared
       monotone path, keeping completed and interrupted points apart.
-    status: planned
+    status: implemented
     inputs:
       - everything of tm_single_point
       - voltage schedule, direction, dwell times, reset policy
     outputs:
       - one tm_single_point result per voltage, full attempt log
       - D and blind quality versus voltage
+    success_criteria:
+      - {metric: series_trusted_points, op: ">=", target: 4, description: "points with a passed correlation gate inside the validated range"}
     lab_acceptance: >-
       Every point judged by the chosen TM protocol; failed points kept as failed; points
       above ~10 Vpp currently unreliable.
     sources:
       - docs/lab/experiments_overview.md §2.3, §2.6, §7 row 3
       - knowledge card lcc_voltage_locality
+    notes:
+      - Runs in simulation as procedures.tm_voltage_sweep on the LC cell twin (scenario
+        tm_voltage_sweep_hysteresis) with a per-point table in metrics.points, series counts,
+        locality span and hysteresis_gap over trusted points. Points above the validated
+        range (10 Vpp) get outside_validated_range = 1; the cause of the lab's failures
+        there is not modelled. No reset policy and no interrupted points yet.
 
   - type_id: voltage_history_stability
     title: Paired history and stability experiment
     goal: >-
       Separate the effect of voltage history from drift: approach the same voltage along
       different paths with identical probes and independent preparations.
-    status: planned
+    status: implemented
+    priority: low
     inputs:
       - pairs of monotone voltage paths to the same setpoint
       - identical probes, number of independent preparations
     outputs:
       - within- and between-history r, brightness, actual dwell, drift
+    success_criteria:
+      - {metric: settled, op: ">=", target: 1, description: "both histories settled at the end of their records"}
     lab_acceptance: >-
       Comparison at the level of preparations with an explicit number of repeats
       (one run so far: 1.5 Vpp from below r 0.751 vs from above 0.927).
@@ -204,13 +230,20 @@ types:
       - docs/lab/experiments_overview.md §2.4, §7 row 4
       - data/lab/data/voltage_history_retry02
       - knowledge card lcc_settling_and_history
+    notes:
+      - Runs in simulation as procedures.voltage_history on the LC cell twin (scenario
+        voltage_history_stability), one pair of approaches (low -> target, high ->
+        target) per command; several preparations = several commands. Order is not
+        counterbalanced (as in retry02).
+      - Low priority (LAB_ANSWERS.md) - hysteresis is studied outside the main cycle,
+        only when needed.
 
   - type_id: optical_reservoir_computing
     title: Physical optical reservoir computing with digital ablations (KS forecast)
     goal: >-
       Forecast Kuramoto-Sivashinsky chaos with the optical reservoir and find out whether
       the camera adds information beyond the same digital history.
-    status: planned
+    status: out_of_scope
     inputs:
       - frozen KS trajectory, splits and forecast starts
       - geometry, voltage, feedback gain, frame mode, readout candidates
@@ -224,13 +257,16 @@ types:
     sources:
       - docs/lab/experiments_overview.md §2.5, §2.7, §7 row 5
       - knowledge card optical_reservoir_computing
+    notes:
+      - Out of scope (docs/lab/LAB_ANSWERS.md, 12 Dec 2026) - the lab does not do RC in
+        this system. Kept for the record; the Scientist must not choose it.
 
   - type_id: scaling_and_alternative_tasks
     title: Reservoir scaling and alternative tasks
     goal: >-
       Compare reservoir sizes at equal area or photon budget and run other tasks (memory,
       NARMA10, known-object recovery, other chaotic systems) with fixed criteria.
-    status: planned
+    status: out_of_scope
     inputs:
       - equal area or measured photon budget, independent tasks, fixed criteria
     outputs:
@@ -240,3 +276,6 @@ types:
       calibration, waits, training) included in any efficiency claim.
     sources:
       - docs/lab/experiments_overview.md §6.4-6.5, §7 row 6
+    notes:
+      - Out of scope (docs/lab/LAB_ANSWERS.md, 12 Dec 2026) - the lab does not do RC in
+        this system. Kept for the record; the Scientist must not choose it.

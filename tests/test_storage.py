@@ -43,3 +43,22 @@ def test_counter_continues_after_reopen(tmp_path: Path) -> None:
     first = RunStore(tmp_path, "exp1").save_array("a", np.zeros(1))
     second = RunStore(tmp_path, "exp1").save_array("a", np.zeros(1))
     assert first != second
+
+
+def test_report_renders_the_series_points_table() -> None:
+    from experimental_system.orchestrator.report import render_report
+    from experimental_system.schemas import Metrics, PointMetrics
+
+    state = make_state()
+    metrics = Metrics(
+        values={"series_points": 2.0},
+        points=[
+            PointMetrics(label="up 2 Vpp", values={"voltage": 2.0, "locality_d": 0.3}),
+            PointMetrics(label="down 2 Vpp", values={"voltage": 2.0}),
+        ],
+    )
+    state.history[0] = state.history[0].model_copy(update={"metrics": metrics})
+    report = render_report(state)
+    assert "| Точка | `voltage` | `locality_d` |" in report
+    assert "| up 2 Vpp | 2 | 0.3 |" in report
+    assert "| down 2 Vpp | 2 | — |" in report  # a value missing at one point

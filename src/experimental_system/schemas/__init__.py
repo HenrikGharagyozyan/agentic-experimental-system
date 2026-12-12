@@ -6,6 +6,7 @@ from experimental_system.schemas.analysis import (
     Decision,
     Metrics,
     ParameterSuggestion,
+    PointMetrics,
 )
 from experimental_system.schemas.common import (
     Contract,
@@ -79,6 +80,7 @@ __all__ = [
     "MathModel",
     "Measurement",
     "Metrics",
+    "PointMetrics",
     "NonEmptyStr",
     "OperationSpec",
     "ParameterSpec",

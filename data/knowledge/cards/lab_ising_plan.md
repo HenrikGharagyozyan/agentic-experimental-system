@@ -1,11 +1,14 @@
 ---
 id: lab_ising_plan
 title: "Lab plan for an Ising proof of concept: 16 binary-phase spins, energy check against brute force, then optimisation"
-source: "PhotonicsAI lab (YSU), unpublished lab results (plan, no hardware result yet): docs/lab/experiments_overview.md §2.7 (Ising and object recovery), §5 (Delloye), §6.5, §7 row 6"
+source: "PhotonicsAI lab (YSU), unpublished lab results (plan, no hardware result yet) and the lab head's answers of 12 Dec 2026: docs/lab/LAB_ANSWERS.md §1; docs/lab/experiments_overview.md §2.7 (Ising and object recovery), §5 (Delloye), §6.5, §7 row 6"
 tags: [lab, ising, plan, brute force, binary phase, bias, local field]
 ---
 Status: a plan only. The lab has no completed hardware Ising (or known-object recovery)
-benchmark; its main programme is reservoir computing (card optical_reservoir_computing).
+benchmark. Priority (lab head, Dec 2026; card lab_goals_and_constraints): Ising is the
+third step of this system's main cycle (capture/registration check -> TM -> Ising) and
+should start as early as possible and simply: first WITHOUT the background b (pure
+couplings J, b = 0). The local-field note at the end is a later step, not the first.
 
 Planned proof of concept: 16 spins as binary phases (sigma_i = +-1, i.e. codes 0 / 128 of
 16 SLM control regions), camera windows and their weights w_m fixed in advance. First

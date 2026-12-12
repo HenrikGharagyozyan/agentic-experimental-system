@@ -148,7 +148,7 @@ def test_generator_controls_thin_medium(sim_registry: YamlDeviceRegistry, tmp_pa
     assert backend.interaction_length == pytest.approx(0.6)
     backend.execute(
         [
-            cmd("sim_generator", "configure", amplitude=(5.0, "V")),
+            cmd("sim_generator", "configure", amplitude=(5.0, "Vpp")),
             cmd("sim_generator", "set_output", enabled=True),
         ]
     )
@@ -165,7 +165,7 @@ def test_two_foci_overlap_grows_with_coupling(
     for k, amplitude in enumerate((1.7, 10.0)):
         step = f"v{k}"
         commands += [
-            cmd("sim_generator", "configure", step=step, amplitude=(amplitude, "V")),
+            cmd("sim_generator", "configure", step=step, amplitude=(amplitude, "Vpp")),
             cmd("sim_generator", "set_output", step=step, enabled=True),
             cmd("procedures", "calibrate_transmission_matrix", step=step, gamma=4.0),
             cmd(
@@ -242,7 +242,7 @@ def test_background_is_static_and_seeded(sim_registry: YamlDeviceRegistry, tmp_p
     b0 = backend.true_background()
     backend.execute(
         [
-            cmd("sim_generator", "configure", amplitude=(5.0, "V")),
+            cmd("sim_generator", "configure", amplitude=(5.0, "Vpp")),
             cmd("sim_generator", "set_output", enabled=True),
         ]
     )
@@ -290,7 +290,7 @@ def test_lab_multistart_calibration(sim_registry: YamlDeviceRegistry, tmp_path: 
     values = compute_values(result, store.load_array)
     assert values["tm_correlation"] > 0.99
     assert values["blind_r_mean"] > 0.95 and values["correlation_gate"] == 1.0
-    assert 0.0 < values["tm_local_power"] <= 1.0  # M == N: camera modes face the pixels
+    assert 0.0 < values["locality_d"] <= 1.0  # M == N: camera modes face the pixels
     assert values["enhancement"] > 1.5  # focus uses the lab estimate (ell_min: near-local medium)
     calibration_frames = 3 * masks + 8  # repeats per mask + noise_repeats
     assert values["n_measurements"] > calibration_frames
@@ -319,3 +319,43 @@ def test_lab_multistart_split_follows_registry_parameters(
     assert by_name["tm_train_masks"].value == 8 * 16
     assert by_name["calibration_probes"].value == 8 * 16 + 32 + 2 * 48
     assert by_name["n_frames"].value == 8 * 16 + 32 + 2 * 48 + 8
+
+
+def test_virtual_clock_advances_with_frames(
+    sim_registry: YamlDeviceRegistry, tmp_path: Path
+) -> None:
+    backend, _ = _backend(sim_registry, tmp_path, frame_period_s=0.5)
+    assert backend.clock_s == 0.0
+    backend.execute([*LASER_ON, cmd("sim_camera", "capture")])
+    assert backend.clock_s == pytest.approx(0.5)
+    backend.advance(3600.0)  # an hour of dwell, instantly
+    assert backend.clock_s == pytest.approx(3600.5)
+    with pytest.raises(ValueError):
+        backend.advance(-1.0)
+    frames_before = backend.frames
+    backend.execute([cmd("procedures", "calibrate_transmission_matrix", gamma=2.0)])
+    expected = (backend.frames - frames_before) * 0.5
+    assert backend.clock_s == pytest.approx(3600.5 + expected)
+
+
+def test_set_voltage_switches_on_and_waits(
+    sim_registry: YamlDeviceRegistry, tmp_path: Path
+) -> None:
+    backend, _ = _backend(sim_registry, tmp_path)
+    result = backend.execute([cmd("sim_generator", "set_voltage", amplitude=(3.0, "Vpp"))])
+    assert result.status is ExecutionStatus.SUCCESS, result.errors
+    assert backend.generator_on and backend.generator_amplitude == 3.0
+    assert backend.clock_s == pytest.approx(120.0)  # registry default dwell (the lab: 2 min)
+    backend.execute([cmd("sim_generator", "set_output", enabled=False, dwell=(300.0, "s"))])
+    assert not backend.generator_on
+    assert backend.clock_s == pytest.approx(420.0)
+
+
+@pytest.mark.parametrize(("amplitude", "unit"), [(12.5, "Vpp"), (0.05, "Vpp"), (3.0, "V")], ids=str)
+def test_generator_range_is_the_lab_history(
+    sim_registry: YamlDeviceRegistry, tmp_path: Path, amplitude: float, unit: str
+) -> None:
+    backend, _ = _backend(sim_registry, tmp_path)
+    result = backend.execute([cmd("sim_generator", "set_voltage", amplitude=(amplitude, unit))])
+    assert result.status is ExecutionStatus.FAILED
+    assert "rejected by safety validator" in result.errors[0].message

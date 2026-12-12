@@ -1,0 +1,73 @@
+# Demo: two approaches to 1.5 Vpp on the LC cell twin (medium lcc), like the lab's
+# voltage_history_retry02: from 1.0 Vpp (below) and from 2.0 Vpp (above), 300 s each,
+# fixed-mask record on arrival and a lab TM after each record (1 frame per mask).
+name: voltage_history_stability
+summary: "LC cell twin: 1.5 Vpp from below and from above - stability, cross-history r, locality"
+task:
+  description: >-
+    Reach 1.5 Vpp from below and from above with identical probes and compare the cell's
+    response: fixed-pattern stability within each history, r between the histories and the
+    TM locality after each approach.
+  task_type_hint: voltage_history_stability
+max_iterations: 2
+world:
+  medium: lcc
+  medium_seed: 1
+  noise_seed: 1
+  camera_grid_side: 4
+  initial_slm_grid_side: 4
+
+llm:
+  scientist:
+    - objective: >-
+        Compare two histories at 1.5 Vpp (from 1.0 and from 2.0 Vpp): both records must end
+        settled and both TMs must be reliable, so that cross-history r and the locality
+        difference describe the cell, not a measurement failure.
+      task_type: voltage_history_stability
+      math_model:
+        description: "Fixed-pattern r within and between histories; TM locality per history."
+        equations:
+          - "r_within = corr(I(t_last - window), I(t_last)) for each history"
+          - "r_between = corr(I_below(t), I_above(t)) at the first and the last frame"
+        variables:
+          I: "camera intensity of the fixed reference mask"
+      parameters: {target_vpp: 1.5, low_vpp: 1.0, high_vpp: 2.0, dwell_s: 300.0}
+      success_criteria:
+        - {metric: settled, op: ">=", target: 1, description: "both histories settled at the end"}
+        - {metric: series_trusted_points, op: ">=", target: 2, description: "both TMs reliable"}
+      assumptions:
+        - "One run, order not counterbalanced (as in the lab's retry02)."
+      open_questions:
+        - "History and drift are not separated by one run; independent preparations are needed."
+      citations:
+        - {card_id: lcc_settling_and_history, note: "retry02: 1.5 Vpp from below / from above"}
+
+  experiment:
+    - rationale: "Approach 1.5 Vpp from 1.0 and from 2.0 Vpp with 300 s preparation and 300 s records."
+      steps:
+        - {step_id: s1, action: prepare_light, description: "Laser on", devices: [sim_laser]}
+        - {step_id: s2, action: configure_slm, description: "4x4 macro-pixels (N = M = 16)", devices: [sim_slm], parameters: {grid_side: 4}}
+        - step_id: s3
+          action: voltage_history
+          description: "1.0 -> 1.5 Vpp, then 2.0 -> 1.5 Vpp; record and TM after each"
+          devices: [procedures, sim_generator, sim_slm, sim_camera]
+          parameters: {target: 1.5, low: 1.0, high: 2.0, repeats_per_mask: 1}
+          depends_on: [s1, s2]
+
+  runner:
+    - commands:
+        - {step_id: s1, device_id: sim_laser, operation: set_power, parameters: {power: {value: 10.0, unit: mW}}}
+        - {step_id: s1, device_id: sim_laser, operation: set_emission, parameters: {enabled: {value: true}}}
+        - {step_id: s2, device_id: sim_slm, operation: configure, parameters: {grid_side: {value: 4}}}
+        - step_id: s3
+          device_id: procedures
+          operation: voltage_history
+          parameters: {target: {value: 1.5, unit: Vpp}, low: {value: 1.0, unit: Vpp}, high: {value: 2.0, unit: Vpp}, prepare_dwell: {value: 300.0, unit: s}, duration: {value: 300.0, unit: s}, repeats_per_mask: {value: 1}}
+
+  analyst:
+    - decision: DONE
+      rationale: >-
+        Both criteria pass: both histories ended settled and both TMs are trusted, so
+        history_r_start, history_r_end and hysteresis_gap describe the two preparations.
+        One run only: history is not separated from drift.
+      referenced_metrics: [settled, series_trusted_points, history_r_start, history_r_end, hysteresis_gap, stability_r]

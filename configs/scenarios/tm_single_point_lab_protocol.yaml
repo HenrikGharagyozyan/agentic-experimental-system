@@ -106,4 +106,4 @@ llm:
         - {device_id: procedures, operation: calibrate_transmission_matrix, parameter: repeats_per_mask, value: 9, unit: null, reason: "shot-noise outliers fail the joint gate"}
     - decision: DONE
       rationale: "Both acceptance gates pass on both blind sets; the TM estimate is accepted as in the lab."
-      referenced_metrics: [joint_gate, correlation_gate, blind_r_mean, tm_local_power]
+      referenced_metrics: [joint_gate, correlation_gate, blind_r_mean, locality_d]

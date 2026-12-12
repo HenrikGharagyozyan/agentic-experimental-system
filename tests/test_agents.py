@@ -27,6 +27,7 @@ from experimental_system.schemas import (
     DeviceCommand,
     KnowledgeCard,
     Metrics,
+    PointMetrics,
     SuccessCriterion,
     TaskRequest,
 )
@@ -60,6 +61,12 @@ TYPES = ExperimentTypeCatalog.model_validate(
                 "status": "planned",
                 "lab_acceptance": "mean blind r >= 0.90",
             },
+            {
+                "type_id": "optical_reservoir_computing",
+                "title": "Optical RC",
+                "goal": "Forecast chaos",
+                "status": "out_of_scope",
+            },
         ]
     }
 )
@@ -84,7 +91,14 @@ def test_prompts_exist() -> None:
 
 def test_scientist_prompt_explains_the_experiment_type_catalog() -> None:
     prompt = load_prompt("scientist")
-    for word in ("`experiment_types`", "`implemented`", "`simulation_only`", "`planned`"):
+    for word in (
+        "`experiment_types`",
+        "`implemented`",
+        "`simulation_only`",
+        "`planned`",
+        "`out_of_scope`",
+        "`priority`",
+    ):
         assert word in prompt
     assert "lab_acceptance" in prompt and "open question that" in prompt
     assert "tagged `lab`" in prompt  # lab cards are physics, not device settings
@@ -97,6 +111,15 @@ def test_analyst_prompt_signal_diagnostics_use_catalog_names() -> None:
     for metric in ("snr", "signal_level", "saturation_fraction"):
         assert f"`{metric}`" in prompt and metric in METRICS
     assert "SNR ~ sqrt(signal)" in prompt and "k^2" in prompt  # shot-noise step sizing
+
+
+def test_analyst_prompt_lc_cell_rules_use_catalog_names() -> None:
+    from experimental_system.scientific_core.catalog import METRICS
+
+    prompt = load_prompt("analyst")
+    for metric in ("settled", "outside_validated_range", "series_trusted_points"):
+        assert f"`{metric}`" in prompt and metric in METRICS
+    assert "Do NOT treat those" in prompt and "`dwell`" in prompt
 
 
 def test_scientist_happy_path_pack_in_system_prompt_no_devices() -> None:
@@ -144,6 +167,19 @@ def test_scientist_new_task_type_needs_an_open_question() -> None:
     feedback = llm.calls[1][-1].content
     assert "'speckle_memory_effect' is not in the experiment type catalog" in feedback
     assert "ising_ground_state" in feedback and "tm_single_point" in feedback
+    assert "optical_reservoir_computing" not in feedback  # never offered
+
+
+def test_scientist_out_of_scope_type_is_rejected_even_with_an_open_question() -> None:
+    rc = _spec(
+        task_type="optical_reservoir_computing",
+        open_questions=["optical_reservoir_computing: is it allowed?"],
+    )
+    llm = FakeLLM("scientist", [rc, _spec()])
+    spec = run_scientist(llm, PACK, ScientistInput(task=TASK), experiment_types=TYPES)
+    assert spec.task_type == "ising_ground_state"
+    assert "'optical_reservoir_computing' is out of scope" in llm.calls[1][-1].content
+    assert '"out_of_scope"' in llm.calls[0][1].content  # the Scientist sees the status
 
 
 def test_scientist_catalog_types_need_no_open_question() -> None:
@@ -304,6 +340,27 @@ def test_analyst_unknown_referenced_metric_is_retried() -> None:
         "objective"
     ]
     assert "accuracy" in llm.calls[1][-1].content
+
+
+def test_analyst_sees_series_points_and_may_reference_them() -> None:
+    metrics = _metrics(True).model_copy(
+        update={
+            "points": [
+                PointMetrics(label="up 2 Vpp", values={"voltage": 2.0, "locality_d": 0.3}),
+                PointMetrics(label="down 2 Vpp", values={"voltage": 2.0, "locality_d": 0.2}),
+            ]
+        }
+    )
+    inp = AnalystInput(
+        specification=make_spec(), plan=make_plan(), execution=make_execution(), metrics=metrics
+    )
+    llm = FakeLLM(
+        "analyst",
+        [{"decision": "DONE", "rationale": "x", "referenced_metrics": ["objective", "locality_d"]}],
+    )
+    assert run_analyst(llm, REGISTRY, inp).report.referenced_metrics[1] == "locality_d"
+    user = llm.calls[0][1].content
+    assert '"points"' in user and "down 2 Vpp" in user
 
 
 BATCH_FLIP_RUN = DeviceCommand.model_validate(
