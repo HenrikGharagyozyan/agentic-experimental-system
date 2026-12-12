@@ -1,0 +1,83 @@
+"""What the executor needs from each device. Real drivers and fakes implement these.
+
+Rules every implementation keeps:
+- ``open`` checks identity (serial number, *IDN?) before anything else and fails on a
+  mismatch; ``close`` is safe to call after a failed or partial ``open``;
+- the SLM loads its one LUT file inside ``open`` and offers no way to change it;
+- reading state never changes a setting;
+- an unexpected reply is an error, never a guess.
+"""
+
+from dataclasses import dataclass
+from typing import Any, Callable, Protocol, Union
+
+Status = dict[str, Union[bool, int, float, str]]
+
+
+@dataclass(frozen=True)
+class Frame:
+    image: "Any"  # numpy uint8 array (rows, columns): the camera's current ROI
+    counter: int  # the camera's frame counter after this frame
+    t_mono: float  # host monotonic time when the frame was accepted
+
+
+class Slm(Protocol):
+    def open(self) -> None:
+        """Create the SDK session, check the geometry, load the registry's LUT file."""
+
+    def shape(self) -> tuple[int, int]:
+        """(rows, columns) the SDK reports; every mask must have exactly this shape."""
+
+    def show(self, mask: "Any") -> None:
+        """Write one uint8 mask, wait for the write to complete and the settle time."""
+
+    def close(self) -> None:
+        """End the SDK session (Delete_SDK)."""
+
+
+class Camera(Protocol):
+    def open(self) -> None: ...
+
+    def status(self) -> Status: ...
+
+    def capture(self) -> Frame:
+        """Software-trigger one new frame (bounded wait, a few attempts)."""
+
+    def close(self) -> None:
+        """Stop acquisition and release the camera."""
+
+
+class Generator(Protocol):
+    def open(self) -> None: ...
+
+    def status(self) -> Status: ...
+
+    def set_output(self, enabled: bool) -> None:
+        """Switch CH1 on or off and read it back."""
+
+    def set_voltage(self, amplitude_vpp: float, frequency_hz: float) -> None:
+        """Set the CH1 sine profile, amplitude and frequency, switch CH1 on, read back."""
+
+    def outputs_off(self) -> Status:
+        """Switch CH1 and CH2 off and read both back; raise unless both read OFF."""
+
+    def close(self) -> None: ...
+
+
+class Laser(Protocol):
+    def open(self) -> None: ...
+
+    def status(self) -> Status:
+        """?S, ?L, ?P: shutter, emission, controller power (W). Changes nothing."""
+
+    def close(self) -> None: ...
+
+
+@dataclass(frozen=True)
+class DeviceFactories:
+    """How to create each device. Nothing is created (or opened) until a plan needs it."""
+
+    slm: Callable[[], Slm]
+    camera: Callable[[], Camera]
+    generator: Callable[[], Generator]
+    laser: Callable[[], Laser]
