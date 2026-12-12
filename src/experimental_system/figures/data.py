@@ -236,6 +236,8 @@ class StabilityTrace:
     r_first: FloatArray  # (K,) r of every frame vs the first one
     r_tail: float  # r that decides "settled" (end vs start of the settle window)
     settled: bool
+    window_start: int = 0  # first frame of the settle window (0: the whole record decides)
+    r_window: FloatArray | None = None  # (K - window_start,) r vs the window's first frame
 
 
 @dataclass(frozen=True)
@@ -253,11 +255,13 @@ def _trace(
     settle_window: float | None,
 ) -> StabilityTrace:
     to_first, _ = cell_stability.frame_correlations(frames)
-    st = cell_stability.stability(
-        frames, r_settled, times if settle_window is not None else None, settle_window
-    )
-    r_tail = st.stability_r_tail if settle_window is not None else st.stability_r
-    return StabilityTrace(label, times, to_first, r_tail, st.settled)
+    if settle_window is None:
+        st = cell_stability.stability(frames, r_settled)
+        return StabilityTrace(label, times, to_first, st.stability_r, st.settled)
+    st = cell_stability.stability(frames, r_settled, times, settle_window)
+    start = cell_stability.window_start(times, settle_window, len(frames))
+    r_window = np.array([cell_stability.pearson(frames[start], f) for f in frames[start:]])
+    return StabilityTrace(label, times, to_first, st.stability_r_tail, st.settled, start, r_window)
 
 
 def _stability_from_step(step: Step, load: ArrayLoader) -> StabilityData:

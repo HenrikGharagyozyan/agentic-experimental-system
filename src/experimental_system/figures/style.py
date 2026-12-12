@@ -107,18 +107,24 @@ def save(fig: Figure, path: Path, title: str) -> Path:
 _LABEL_BOX = {"facecolor": SURFACE, "edgecolor": "none", "pad": 1.0, "alpha": 0.85}
 
 
-def reference_line(ax: Axes, value: float, label: str, *, horizontal: bool = True) -> None:
-    """A threshold / target: thin dashed grey line across the plot, named at its end."""
+def reference_line(
+    ax: Axes, value: float, label: str, *, horizontal: bool = True, at_start: bool = False
+) -> None:
+    """A threshold / target: thin dashed grey line across the plot, named at one end.
+
+    The name sits at the right (top) end, or at the left (bottom) end with ``at_start`` when
+    the data crowd the other end.
+    """
     dash = (0, (5, 3))
     if horizontal:
         ax.axhline(value, color=INK_2, linewidth=1.0, linestyle=dash, zorder=1.5)
         ax.annotate(
             label,
-            xy=(1.0, value),
+            xy=(0.0 if at_start else 1.0, value),
             xycoords=("axes fraction", "data"),
-            xytext=(-2, 3),
+            xytext=(2 if at_start else -2, 3),
             textcoords="offset points",
-            ha="right",
+            ha="left" if at_start else "right",
             va="bottom",
             fontsize=8,
             color=INK_2,
@@ -128,12 +134,12 @@ def reference_line(ax: Axes, value: float, label: str, *, horizontal: bool = Tru
         ax.axvline(value, color=INK_2, linewidth=1.0, linestyle=dash, zorder=1.5)
         ax.annotate(
             label,
-            xy=(value, 1.0),
+            xy=(value, 0.0 if at_start else 1.0),
             xycoords=("data", "axes fraction"),
-            xytext=(3, -2),
+            xytext=(3, 2 if at_start else -2),
             textcoords="offset points",
             ha="left",
-            va="top",
+            va="bottom" if at_start else "top",
             fontsize=8,
             color=INK_2,
             bbox=_LABEL_BOX,

@@ -77,3 +77,21 @@ def test_series_one_direction_only(scenario_run: ScenarioRunner, tmp_path: Path)
     up_only = SeriesData(tuple(p for p in series.points if p.up), None)
     assert_png(plots.series_locality(up_only, "up only", tmp_path / "d.png"))
     assert_png(plots.series_gates(up_only, "up only", tmp_path / "g.png"))
+
+
+# --- stability -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "iteration"),
+    [
+        ("lc_cell_qualification_dwell", 0),
+        ("lc_cell_qualification_dwell", 1),
+        ("voltage_history_stability", 0),
+    ],
+)
+def test_stability_figure(
+    scenario_run: ScenarioRunner, tmp_path: Path, name: str, iteration: int
+) -> None:
+    [(_, st)] = _data(scenario_run, name, iteration).stability
+    assert_png(plots.stability(st, captions.stability(st).title, tmp_path / "st.png"))

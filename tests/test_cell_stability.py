@@ -75,3 +75,12 @@ def test_hysteresis_gap_uses_trusted_pairs_only() -> None:
     assert cs.hysteresis_gap([1.0, 2.0], [1, 1], [0.1, 0.2], [True, True]) is None
     with pytest.raises(ValueError):
         cs.hysteresis_gap([1.0], [1, -1], [0.1], [True])
+
+
+def test_window_start() -> None:
+    times = np.arange(0.0, 10.5, 0.5)  # 0 .. 10 s
+    assert cs.window_start(times, 2.0, len(times)) == 16  # frames at 8.0 .. 10.0 s
+    assert cs.window_start(times, 100.0, len(times)) == 0
+    assert cs.window_start(times, 0.0, len(times)) == len(times) - 2  # at least two frames
+    with pytest.raises(ValueError, match="one entry per frame"):
+        cs.window_start(times, 2.0, len(times) + 1)

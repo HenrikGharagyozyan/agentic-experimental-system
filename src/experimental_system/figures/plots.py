@@ -14,7 +14,13 @@ from matplotlib.patches import Rectangle
 from matplotlib.ticker import MaxNLocator
 
 from experimental_system.figures import style
-from experimental_system.figures.data import BLIND_SETS, SeriesData, TmCorrelationData, TmData
+from experimental_system.figures.data import (
+    BLIND_SETS,
+    SeriesData,
+    StabilityData,
+    TmCorrelationData,
+    TmData,
+)
 
 _BLIND_LABEL = {"blind_full": "blind_full (codes 0-255)", "blind_half": "blind_half (codes 0-127)"}
 
@@ -285,4 +291,72 @@ def series_gates(d: SeriesData, title: str, path: Path) -> Path:
         ax.grid(axis="x", visible=False)
         ax.margins(y=0.15)
         fig.legend(loc="outside lower center", ncols=len(groups))
+        return style.save(fig, path, title)
+
+
+# --- stability -------------------------------------------------------------------------------
+
+
+def stability(d: StabilityData, title: str, path: Path) -> Path:
+    """r of every frame vs the first one over time, threshold, and the part that decides.
+
+    With a settle window (voltage_history) the decision is r vs the window's first frame:
+    that curve is drawn bold inside the shaded window, the whole-record curve stays thin.
+    """
+    with style.styled():
+        fig = style.new_figure()
+        ax = fig.add_subplot()
+        end = max(float(t.times[-1]) for t in d.traces)
+        if d.settle_window is not None:
+            ax.axvspan(
+                end - d.settle_window, end, color=style.GRID, alpha=0.6, linewidth=0, zorder=0
+            )
+            ax.annotate(
+                f"settle window ({d.settle_window:g} s)",
+                xy=(end - d.settle_window, 0.0),
+                xycoords=("data", "axes fraction"),
+                xytext=(4, 4),
+                textcoords="offset points",
+                fontsize=8,
+                color=style.INK_2,
+            )
+        lows = [d.r_settled]
+        for k, t in enumerate(d.traces):
+            color = style.SERIES[k]
+            status = f"{'settled' if t.settled else 'not settled'}, r = {t.r_tail:.3f}"
+            label = f"{t.label}: {status}"
+            if t.r_window is None:
+                ax.plot(t.times, t.r_first, color=color, label=label, zorder=2)
+                end_t, end_r = float(t.times[-1]), float(t.r_first[-1])
+            else:
+                ax.plot(t.times, t.r_first, color=color, linewidth=1.0, alpha=0.45, zorder=2)
+                ax.plot(
+                    t.times[t.window_start :],
+                    t.r_window,
+                    color=color,
+                    linewidth=2.0,
+                    label=label,
+                    zorder=2.5,
+                )
+                end_t, end_r = float(t.times[-1]), float(t.r_window[-1])
+                lows.append(float(t.r_window.min()))
+            lows.append(float(t.r_first.min()))
+            ax.scatter(
+                [end_t],
+                [end_r],
+                s=40,
+                color=color,
+                edgecolor=style.SURFACE,
+                linewidth=1.5,
+                zorder=3,
+            )
+        style.reference_line(ax, d.r_settled, f"threshold {d.r_settled:.2f}", at_start=True)
+        ax.set_ylim(min(lows) - 0.05, 1.0 + 0.02)
+        ax.set_xlim(0.0, end * 1.01)
+        ax.set_xlabel("Time since start of record (s)")
+        ylabel = "Pearson r to the first frame"
+        if d.settle_window is not None:
+            ylabel += "\n(bold: to the first frame of the window)"
+        ax.set_ylabel(ylabel)
+        fig.legend(loc="outside lower center", ncols=len(d.traces))
         return style.save(fig, path, title)

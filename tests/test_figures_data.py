@@ -154,3 +154,14 @@ def test_repeated_step_ids_get_unique_names() -> None:
     )
     names = _step_names(group_by_command(execution))
     assert list(names.values()) == ["s4", "s4_2", "s5"]
+
+
+def test_history_window_curve_decides(scenario_run: ScenarioRunner) -> None:
+    r = scenario_run("voltage_history_stability")
+    [(_, st)] = iteration_data(r.state.history[0], r.store.load_array).stability
+    for trace in st.traces:
+        assert trace.r_window is not None
+        assert trace.r_window[0] == pytest.approx(1.0)
+        assert trace.r_window[-1] == pytest.approx(trace.r_tail)  # the value that decides
+        assert st.settle_window is not None
+        assert trace.times[-1] - trace.times[trace.window_start] <= st.settle_window + 1e-9

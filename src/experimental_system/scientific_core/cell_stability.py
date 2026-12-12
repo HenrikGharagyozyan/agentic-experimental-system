@@ -65,17 +65,22 @@ def stability(
     if settle_window is not None:
         if times is None:
             raise ValueError("settle_window needs the frame times")
-        t = np.asarray(times, dtype=np.float64)
-        if t.shape != (len(f),):
-            raise ValueError("times must have one entry per frame")
-        start = int(np.searchsorted(t, t[-1] - settle_window - 1e-9))
-        start = min(start, len(f) - 2)  # at least two frames
+        start = window_start(times, settle_window, len(f))
     tail = pearson(f[start], f[-1])
     first_mean = float(f[0].mean())
     change = float(f[-1].mean()) / first_mean - 1.0 if first_mean > 0 else 0.0
     return Stability(
         float(to_first[-1]), float(to_previous.mean()), tail, tail >= r_settled, change
     )
+
+
+def window_start(times: npt.ArrayLike, settle_window: float, n_frames: int) -> int:
+    """Index of the first frame of the last ``settle_window`` seconds (>= 2 frames left)."""
+    t = np.asarray(times, dtype=np.float64)
+    if t.shape != (n_frames,):
+        raise ValueError("times must have one entry per frame")
+    start = int(np.searchsorted(t, t[-1] - settle_window - 1e-9))
+    return min(start, n_frames - 2)
 
 
 def history_correlation(frames_a: npt.ArrayLike, frames_b: npt.ArrayLike) -> tuple[float, float]:
