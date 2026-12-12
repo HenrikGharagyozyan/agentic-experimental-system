@@ -1,0 +1,59 @@
+{
+  "format": "expsys.lab_result",
+  "format_version": 1,
+  "run_id": "20261213-101500-ab12",
+  "batch_id": "it03-b001",
+  "executor": {"version": "0.1.0", "python": "3.9.19", "devices": "real", "dry_run": false},
+  "status": "PARTIAL",
+  "operator": {"asked": true, "answer": "yes", "answered_at": "2026-12-13T10:15:41.204+04:00"},
+  "started_at": "2026-12-13T10:15:30.512+04:00",
+  "finished_at": "2026-12-13T10:20:02.090+04:00",
+  "steps": [
+    {
+      "index": 0, "step_id": "s1", "device_id": "lab_generator", "operation": "set_output",
+      "status": "done",
+      "started_at": "2026-12-13T10:15:41.210+04:00",
+      "finished_at": "2026-12-13T10:17:41.260+04:00",
+      "measurements": [{"name": "output_enabled", "value": 0.0, "unit": null}],
+      "error": null
+    },
+    {
+      "index": 1, "step_id": "s1", "device_id": "lab_generator", "operation": "set_voltage",
+      "status": "done",
+      "started_at": "2026-12-13T10:17:41.261+04:00",
+      "finished_at": "2026-12-13T10:19:41.402+04:00",
+      "measurements": [
+        {"name": "amplitude", "value": 3.0, "unit": "Vpp"},
+        {"name": "frequency", "value": 7000.0, "unit": "Hz"}
+      ],
+      "error": null
+    },
+    {
+      "index": 2, "step_id": "s2", "device_id": "lab_slm", "operation": "show_mask",
+      "status": "done",
+      "started_at": "2026-12-13T10:19:59.811+04:00",
+      "finished_at": "2026-12-13T10:19:59.902+04:00",
+      "measurements": [],
+      "error": null
+    },
+    {
+      "index": 3, "step_id": "s2", "device_id": "lab_camera", "operation": "capture",
+      "status": "failed",
+      "started_at": "2026-12-13T10:19:59.903+04:00",
+      "finished_at": "2026-12-13T10:20:01.950+04:00",
+      "measurements": [],
+      "error": "camera: no new frame after 3 attempts of 1.2 s"
+    },
+    {
+      "index": 4, "step_id": "s3", "device_id": "lab_laser", "operation": "read_status",
+      "status": "skipped",
+      "started_at": null,
+      "finished_at": null,
+      "measurements": [],
+      "error": null
+    }
+  ],
+  "errors": [],
+  "data": {"windows": null, "captures": null, "full_frame": null},
+  "shutdown": null
+}

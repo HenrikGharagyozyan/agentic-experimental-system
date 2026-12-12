@@ -25,6 +25,7 @@ from experimental_system.schemas import (
     CriterionResult,
     Decision,
     DeviceCommand,
+    DeviceStatus,
     KnowledgeCard,
     Metrics,
     PointMetrics,
@@ -292,6 +293,27 @@ def test_runner_gets_full_registry_and_checks_steps(sim_registry: YamlDeviceRegi
     batch = run_runner(llm, sim_registry, plan, statuses)
     assert batch.commands[0].step_id == "s1"
     assert '"maximum": 50.0' in llm.calls[0][1].content  # full registry incl. ranges
+
+
+def test_runner_never_sees_driver_settings(sim_registry: YamlDeviceRegistry) -> None:
+    laser = sim_registry.get_device("sim_laser")
+    assert laser is not None
+    secret = laser.model_copy(update={"driver": {"serial_number": "XYZ123"}})
+    registry = YamlDeviceRegistry(sim_registry.document.model_copy(update={"devices": [secret]}))
+    good = {
+        "commands": [
+            {
+                "step_id": "s1",
+                "device_id": "sim_laser",
+                "operation": "set_emission",
+                "parameters": {"enabled": {"value": True}},
+            }
+        ]
+    }
+    llm = FakeLLM("runner", [good])
+    run_runner(llm, registry, make_plan(), [DeviceStatus(device_id="sim_laser", state="ok")])
+    prompt = llm.calls[0][1].content
+    assert "set_emission" in prompt and "XYZ123" not in prompt and '"driver"' not in prompt
 
 
 def _metrics(passed: bool) -> Metrics:

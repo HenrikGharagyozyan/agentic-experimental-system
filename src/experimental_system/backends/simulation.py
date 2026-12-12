@@ -212,7 +212,12 @@ class SimulationBackend:
         self.laser_power = 0.0
         self.grid_side = world.initial_slm_grid_side
         self.generator_amplitude = 0.0
-        self.generator_frequency = 20000.0
+        # recorded only: no simulated medium depends on the drive frequency
+        frequency = parameter_spec(registry, "sim_generator", "configure", "frequency")
+        default_frequency = frequency.default if frequency is not None else None
+        self.generator_frequency = (
+            float(default_frequency) if isinstance(default_frequency, int | float) else 7000.0
+        )
         self.generator_on = False
         self.exposure = 1.0
         self._mask: FloatArray | None = None

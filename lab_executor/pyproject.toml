@@ -1,0 +1,33 @@
+[project]
+name = "lab-executor"
+version = "0.1.0"
+description = "Runs device plans on the lab PC: registry limits, operator confirmation, safe shutdown."
+# The lab's myenv: CPython 3.9.19 with numpy 1.26.4. Nothing is installed into it; the
+# executor is started there with PYTHONPATH=<this folder>/src. Real drivers import the
+# vendor packages already in myenv (alkusb3, pyvisa, serial) lazily, never at import time.
+requires-python = ">=3.9,<3.10"
+dependencies = ["numpy==1.26.4"]
+
+[dependency-groups]
+dev = ["mypy", "pytest"]
+
+[build-system]
+requires = ["uv_build>=0.12.21,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"  # no match, no X | Y at runtime, no 3.10+ syntax
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.9"
+strict = true
+files = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers"]

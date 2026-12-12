@@ -9,6 +9,7 @@ from experimental_system.schemas import (
     CommandBatch,
     DeviceSpec,
     ParameterSpec,
+    RegistryDocument,
     ValidationResult,
     Violation,
 )
@@ -107,3 +108,38 @@ def test_applies_to_invalid(applies_to: dict[str, list[str]], kind: str) -> None
 
     with pytest.raises(ValidationError, match="applies_to"):
         OperationSpec.model_validate(_operation_with(applies_to, kind))
+
+
+# --- read_only and verified_by ---------------------------------------------------------------
+
+
+def test_operation_changes_state_unless_marked_read_only() -> None:
+    [operation] = make_device().operations
+    assert operation.read_only is False  # the safe default
+    query = operation.model_copy(update={"name": "read_status", "read_only": True})
+    assert query.read_only is True
+
+
+def test_verified_by_only_for_real_hardware_registries() -> None:
+    device = make_device().model_dump()
+    real = RegistryDocument.model_validate(
+        {
+            "name": "lab",
+            "simulation_only": False,
+            "verified_by": "A. Lab, 2026-12-20",
+            "devices": [device],
+        }
+    )
+    assert real.verified_by == "A. Lab, 2026-12-20"
+    draft = RegistryDocument.model_validate(
+        {"name": "lab", "simulation_only": False, "devices": [device]}
+    )
+    assert draft.verified_by is None
+    with pytest.raises(ValidationError, match="no real device to verify"):
+        RegistryDocument.model_validate(
+            {"name": "sim", "simulation_only": True, "verified_by": "someone", "devices": [device]}
+        )
+    with pytest.raises(ValidationError):  # blank is not a name
+        RegistryDocument.model_validate(
+            {"name": "lab", "simulation_only": False, "verified_by": "  ", "devices": [device]}
+        )

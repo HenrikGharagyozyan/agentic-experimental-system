@@ -256,6 +256,8 @@ def write_config(config: dict[str, Any], path: Path) -> None:
         "# only after a 12 Vpp excursion; the twin uses it for any reversal (open question).\n"
         "# Above ~10 Vpp the lab's TM fits are unreliable for unknown reasons (open question);\n"
         "# the twin keeps the measured D there but flags such points (validated_max_vpp).\n"
+        "# The generator frequency of the fitted data is not known yet (open question); the\n"
+        "# twin has no frequency dependence, and the 7 kHz registry default is not a fit.\n"
     )
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
