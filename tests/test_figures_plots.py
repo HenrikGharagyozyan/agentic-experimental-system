@@ -8,6 +8,7 @@ import pytest
 
 from experimental_system.figures import captions, plots
 from experimental_system.figures.data import IterationData, SeriesData, TmData, iteration_data
+from experimental_system.schemas.task import SuccessCriterion
 from scenario_runs import ScenarioRunner
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -121,3 +122,26 @@ def test_ising_spins_not_square(scenario_run: ScenarioRunner, tmp_path: Path) ->
     )
     assert row.grid_side is None
     assert_png(plots.ising_spins(row, captions.ising_spins(row).title, tmp_path / "s.png"))
+
+
+# --- signal ----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", ["low_signal_diagnostics", "two_foci_coupling"])
+def test_signal_figure(scenario_run: ScenarioRunner, tmp_path: Path, name: str) -> None:
+    signal = _data(scenario_run, name, 0).signal
+    assert signal is not None
+    assert_png(plots.signal(signal, captions.signal(signal).title, tmp_path / "signal.png"))
+
+
+def test_signal_figure_with_thresholds(scenario_run: ScenarioRunner, tmp_path: Path) -> None:
+    signal = _data(scenario_run, "tm_calibration_focusing", 0).signal
+    assert signal is not None
+    thresholds = {
+        "snr": SuccessCriterion(metric="snr", op=">=", target=10.0),
+        "saturation_fraction": SuccessCriterion(metric="saturation_fraction", op="<=", target=0.01),
+    }
+    with_thr = dataclasses.replace(signal, thresholds=thresholds)
+    text = captions.signal(with_thr)
+    assert "`snr` >= 10" in text.caption
+    assert_png(plots.signal(with_thr, text.title, tmp_path / "signal.png"))

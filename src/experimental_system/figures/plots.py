@@ -19,6 +19,7 @@ from experimental_system.figures.data import (
     BLIND_SETS,
     IsingData,
     SeriesData,
+    SignalData,
     StabilityData,
     TmCorrelationData,
     TmData,
@@ -515,3 +516,67 @@ def ising_spins(d: IsingData, title: str, path: Path) -> Path:
 
 def _square(color: str, label: str) -> Line2D:
     return Line2D([], [], marker="s", linestyle="none", markersize=9, color=color, label=label)
+
+
+# --- signal ----------------------------------------------------------------------------------
+
+
+def signal(d: SignalData, title: str, path: Path) -> Path:
+    """SNR, signal level and saturation per procedure, one panel each (one axis per measure).
+
+    Level and saturation keep their natural scales (0..1 of the 8-bit range, at least 0..1 %)
+    so a dim or barely clipped measurement looks small, not full-scale.
+    """
+    labels = [r.label for r in d.rows]
+    y = np.arange(len(labels))
+    saturation = [None if r.saturation is None else 100 * r.saturation for r in d.rows]
+    panels: list[tuple[str, str, list[float | None], str, float | None]] = [
+        ("snr", "SNR (mean / noise)", [r.snr for r in d.rows], "{:.1f}", None),
+        (
+            "signal_level",
+            "Signal level (fraction of 255)",
+            [r.signal_level for r in d.rows],
+            "{:.2f}",
+            1.0,
+        ),
+        (
+            "saturation_fraction",
+            "Saturated values (%)",
+            saturation,
+            "{:.2f}",
+            max([1.0] + [v for v in saturation if v is not None]),
+        ),
+    ]
+    with style.styled():
+        fig = style.new_figure(width=7.6, height=1.3 + 0.4 * len(labels))
+        axes = fig.subplots(1, 3, sharey=True)
+        for ax, (metric, xlabel, values, fmt, upper) in zip(axes, panels, strict=True):
+            present = [(i, v) for i, v in enumerate(values) if v is not None]
+            bars = ax.barh(
+                [y[i] for i, _ in present],
+                [v for _, v in present],
+                height=0.3,
+                color=style.SERIES[0],
+                linewidth=0,
+            )
+            ax.bar_label(
+                bars,
+                labels=[fmt.format(v) for _, v in present],
+                padding=3,
+                fontsize=8,
+                color=style.INK,
+            )
+            top = upper if upper is not None else max(v for _, v in present)
+            if metric in d.thresholds:
+                c = d.thresholds[metric]
+                target = 100 * c.target if metric == "saturation_fraction" else c.target
+                style.reference_line(ax, target, f"{c.op} {target:g}", horizontal=False)
+                top = max(top, target)
+            ax.set_xlim(0.0, top * 1.25)  # room for the value labels
+            if upper is not None and metric not in d.thresholds:
+                ax.set_xticks(np.linspace(0.0, upper, 5))  # ticks stop at the natural bound
+            ax.set_xlabel(xlabel)
+            ax.grid(axis="y", visible=False)
+        axes[0].set_yticks(y, labels)
+        axes[0].set_ylim(len(labels) - 0.5, -0.5)  # execution order top to bottom
+        return style.save(fig, path, title)
