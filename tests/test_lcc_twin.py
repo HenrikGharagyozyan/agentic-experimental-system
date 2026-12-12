@@ -8,6 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from experimental_system.scientific_core import lcc_twin as lt
+from experimental_system.scientific_core import transmission
 
 
 def _params(**overrides: Any) -> lt.LccTwinParams:
@@ -105,14 +106,30 @@ def test_transient_starts_from_the_current_state() -> None:
     assert -0.5 < u_mid < 3.0
 
 
-def test_ell_for_d_inverts_the_envelope() -> None:
+def test_ell_for_d_inverts_the_expected_locality() -> None:
     ells = [0.3, 0.6, 1.0, 2.0, 5.0]
-    ds = [lt.envelope_d(ell, 4) for ell in ells]
+    ds = [lt.expected_locality(ell, 4) for ell in ells]
     assert all(b < a for a, b in zip(ds, ds[1:], strict=False))  # wider -> less local
     for ell, d in zip(ells, ds, strict=True):
-        assert lt.ell_for_d(d, 4) == pytest.approx(ell, rel=1e-6)
+        ell_back = lt.ell_for_d(d, 4)
+        assert ell_back == pytest.approx(ell, rel=1e-2)  # D is flat near 1: ell is loose there
+        assert lt.expected_locality(ell_back, 4) == pytest.approx(d, abs=1e-3)
     with pytest.raises(ValueError):
         lt.ell_for_d(1 / 16, 4)  # no envelope is perfectly uniform
+
+
+def test_expected_locality_matches_the_measured_statistic() -> None:
+    """Monte Carlo of the statistic the lab measures (TMDP on a 4x4 square grid)."""
+    rng = np.random.default_rng(0)
+    for ell in (0.6, 1.0, 2.0):
+        values = []
+        for _ in range(600):
+            g = transmission.circular_gaussian((16, 16), rng)
+            t = transmission.thin_scatterer_matrix(g, 4, 4, ell)
+            power = np.abs(t) ** 2
+            values.append(float(np.mean(np.diag(power) / power.sum(axis=1))))
+        se = np.std(values) / np.sqrt(len(values))
+        assert lt.expected_locality(ell, 4) == pytest.approx(np.mean(values), abs=4 * se)
 
 
 def test_speckle_process_statistics() -> None:

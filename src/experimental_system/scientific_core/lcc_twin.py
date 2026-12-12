@@ -18,14 +18,16 @@ After a setpoint change u and D relax to (u*, D*) with
 (one constant when a = 1). A slow drift is a random walk added to u by the backend.
 
 Locality D (TMDP) is defined on the lab's 4x4 square geometry. The twin maps D to the
-interaction length ell of the thin-scatterer envelope on that reference grid, so other
-grid sizes use the same physical ell. The microscopic speckle is a complex Gaussian
+interaction length ell of the thin-scatterer envelope whose EXPECTED MEASURED locality on
+that reference grid is D (``expected_locality``), so other grid sizes use the same
+physical ell. The microscopic speckle is a complex Gaussian
 process in u (random Fourier features): field correlation exp(-du^2 / (2 lambda^2)), so
 different voltages and different histories at one voltage give different speckle.
 """
 
 import math
 from dataclasses import dataclass
+from functools import cache
 from typing import Literal
 
 import numpy as np
@@ -37,7 +39,9 @@ from experimental_system.scientific_core.types import ComplexArray, FloatArray
 
 Branch = Literal["up", "down", "off"]
 
-_ELL_MIN, _ELL_MAX = 0.05, 100.0  # macro-pixels; bisection bracket for ell(D)
+_ELL_MIN, _ELL_MAX = 0.05, 100.0  # macro-pixels; range of the ell(D) table
+_N_ELL = 160  # ell grid of the table (interpolation error < 1e-3 in D)
+_N_S = 400  # log grid of the locality integral
 
 
 class LccTwinParams(Contract):
@@ -145,30 +149,44 @@ def change_setpoint(
     return CellState(setpoint, branch, u_now, d_now, u_to, d_to, changed_at_s=now_s)
 
 
-def envelope_d(ell: float, grid_side: int) -> float:
-    """Locality D of the thin-scatterer envelope on a square grid with camera = SLM grid:
-    mean over outputs of w_mm^2 / sum_i w_mi^2 (the expectation over the speckle)."""
-    w2 = interaction_envelope(grid_side, grid_side, ell) ** 2
-    return float(np.mean(np.diag(w2) / w2.sum(axis=1)))
+def expected_locality(ell: float, grid_side: int) -> float:
+    """Expected measured locality D of a thin scatterer with interaction length ``ell`` on a
+    square grid with camera = SLM grid (the lab's TMDP geometry).
+
+    D is a statistic of one speckle realisation: mean over outputs m of
+    p_m = c_m X_m / sum_i c_i X_i with c_i = w_mi^2 and i.i.d. X_i ~ Exp(1) (|g|^2).
+    Its expectation is NOT the envelope ratio c_m / sum_i c_i (that overestimates D, e.g.
+    0.82 instead of 0.70); it is the exact one-dimensional integral
+        E[p_m] = int_0^inf c_m / (1 + s c_m)^2 * prod_{i != m} 1 / (1 + s c_i) ds,
+    evaluated on a log grid in s (checked against Monte Carlo to ~1e-3).
+    """
+    c = interaction_envelope(grid_side, grid_side, ell) ** 2
+    c = c / c.max(axis=1, keepdims=True)  # scale-free; keeps the integrand well conditioned
+    own = np.diag(c)
+    s = np.logspace(-8.0, 10.0, _N_S)
+    log_prod = np.log1p(s[:, None, None] * c[None]).sum(axis=2)  # (S, M), all i
+    # prod_{i != m} / (1 + s c_m)^2 = prod_all / (1 + s c_m); "* s" turns ds into d ln s.
+    integrand = own[None] / (1.0 + s[:, None] * own[None]) * np.exp(-log_prod) * s[:, None]
+    return float(np.trapezoid(integrand, np.log(s), axis=0).mean())
+
+
+@cache
+def _locality_table(grid_side: int) -> tuple[FloatArray, FloatArray]:
+    """(log ell, expected D) on a fixed grid, D decreasing; computed once per grid."""
+    log_ell = np.linspace(math.log(_ELL_MIN), math.log(_ELL_MAX), _N_ELL)
+    d = np.array([expected_locality(math.exp(x), grid_side) for x in log_ell])
+    return log_ell, d
 
 
 def ell_for_d(d: float, grid_side: int) -> float:
-    """Interaction length whose envelope has locality ``d`` (bisection; D falls with ell)."""
+    """Interaction length whose expected measured locality is ``d`` (interpolated in
+    log ell; D falls with ell). Clipped to the table's ell range."""
     floor = 1.0 / grid_side**2
     if not floor < d <= 1.0:
         raise ValueError(f"D must lie in (1/N, 1] = ({floor:.4f}, 1], got {d}")
-    lo, hi = math.log(_ELL_MIN), math.log(_ELL_MAX)
-    if d >= envelope_d(_ELL_MIN, grid_side):
-        return _ELL_MIN
-    if d <= envelope_d(_ELL_MAX, grid_side):
-        return _ELL_MAX
-    for _ in range(60):
-        mid = 0.5 * (lo + hi)
-        if envelope_d(math.exp(mid), grid_side) > d:
-            lo = mid
-        else:
-            hi = mid
-    return math.exp(0.5 * (lo + hi))
+    log_ell, table = _locality_table(grid_side)
+    # np.interp needs increasing x: walk the table backwards.
+    return math.exp(float(np.interp(d, table[::-1], log_ell[::-1])))
 
 
 @dataclass(frozen=True)
