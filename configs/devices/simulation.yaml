@@ -44,8 +44,11 @@ devices:
     kind: generator
     description: >-
       Simulated function generator (CH1, sine) driving the liquid-crystal cell. Values from
-      the lab's history, UNCONFIRMED on the instrument: CH1 sine, 20 kHz, 0.1-12 Vpp
-      (cards lcc_voltage_locality, lcc_settling_and_history). Output OFF is a different
+      the lab's history, UNCONFIRMED on the instrument: CH1 sine, 0.1-12 Vpp (cards
+      lcc_voltage_locality, lcc_settling_and_history); default frequency 7 kHz as in the
+      lab's December cycle and RC runs (lab PC audit). The frequency changes nothing in
+      the simulation: the LCC twin was fitted to lab data whose drive frequency is not
+      known yet (open question) and has no frequency dependence. Output OFF is a different
       cell state from 0.1 Vpp. Effect in the simulation depends on the world's medium:
       utc - none; thin - SIMULATION HYPOTHESIS, larger amplitude -> longer interaction
       length; lcc - phenomenological LCC twin fitted to the lab's data (locality vs
@@ -56,7 +59,7 @@ devices:
         description: "Set the drive signal (does not switch the output on, no wait)."
         parameters:
           - {name: amplitude, kind: float, unit: Vpp, minimum: 0.1, maximum: 12.0}
-          - {name: frequency, kind: float, unit: Hz, minimum: 1000.0, maximum: 20000.0, required: false, default: 20000.0, description: "the lab used 20 kHz only; the twin is calibrated there and ignores the frequency"}
+          - {name: frequency, kind: float, unit: Hz, minimum: 1000.0, maximum: 20000.0, required: false, default: 7000.0, description: "recorded only: the simulation (and the LCC twin) does not depend on the frequency"}
       - name: set_output
         description: "Switch the generator output on or off, then wait dwell seconds."
         parameters:

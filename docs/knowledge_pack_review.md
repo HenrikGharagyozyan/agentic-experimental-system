@@ -5,7 +5,7 @@ LLM-агент Scientist получает в системном промпте �
 знаний (поиска по статьям нет). Агент цитирует карточки по `card_id`; числа он не
 считает — все расчёты делает детерминированный код (`scientific_core`).
 
-- Карточек: 16; размер: 42766 символов; sha256: `f50760c4ffc357e7c3a6d7170bceb959d9eec896574098bdaa2a1b0156dc1740`
+- Карточек: 16; размер: 42860 символов; sha256: `77d72a9d3fc95b71ffd97154db61b1d67d8bf2dbd804cadfdce755ada258f42d`
 - Источники: `data/knowledge/cards/*.md`. Первоисточники — три статьи в `data/papers/`
   (Delloye et al. 2023; Huang et al. 2021; Zhao & Chi 2020) и **неопубликованные
   материалы лаборатории** PhotonicsAI (ЕГУ): карточки с тегом `lab` и пометкой
@@ -558,8 +558,9 @@ Source: PhotonicsAI lab (YSU), unpublished lab results: docs/lab/experiments_ove
 Tags: lab, lc cell, voltage, locality, tmdp, hysteresis, transmission matrix
 
 Setup (lab): SLM phase masks pass through a separate liquid-crystal cell (LCC) driven by
-a sine voltage (CH1, 20 kHz, amplitude in Vpp) before the camera. Lab field model:
-E = H(V, q) x + b, where q is the preparation/history of the cell and b a coherent
+a sine voltage (CH1, amplitude in Vpp; the drive frequency of these measurements is
+not known yet - the lab's runs used 1-20 kHz, 7 kHz now) before the camera. Lab field
+model: E = H(V, q) x + b, where q is the preparation/history of the cell and b a coherent
 background field. The voltage changes how local the input -> output coupling is.
 
 Locality metric (4x4 "square" geometry: 16 SLM input rectangles, 16 camera 3x3 windows

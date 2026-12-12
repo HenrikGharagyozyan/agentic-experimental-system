@@ -5,8 +5,9 @@ source: "PhotonicsAI lab (YSU), unpublished lab results: docs/lab/experiments_ov
 tags: [lab, lc cell, voltage, locality, tmdp, hysteresis, transmission matrix]
 ---
 Setup (lab): SLM phase masks pass through a separate liquid-crystal cell (LCC) driven by
-a sine voltage (CH1, 20 kHz, amplitude in Vpp) before the camera. Lab field model:
-E = H(V, q) x + b, where q is the preparation/history of the cell and b a coherent
+a sine voltage (CH1, amplitude in Vpp; the drive frequency of these measurements is
+not known yet - the lab's runs used 1-20 kHz, 7 kHz now) before the camera. Lab field
+model: E = H(V, q) x + b, where q is the preparation/history of the cell and b a coherent
 background field. The voltage changes how local the input -> output coupling is.
 
 Locality metric (4x4 "square" geometry: 16 SLM input rectangles, 16 camera 3x3 windows
