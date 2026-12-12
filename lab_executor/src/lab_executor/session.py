@@ -12,8 +12,13 @@ process must end with ``os._exit`` after its results are written (``must_exit``)
 blocks the SLM in every later session until the operator reboots the PC and deletes it:
 an SDK failure is recovered only by a reboot (lab rule).
 
-Shutdown (end of session, an error, Ctrl+C), every action tried even if another failed:
-1. generator, if this session opened it: CH1 and CH2 OFF, both read back; close;
+Shutdown, every action tried even if another failed:
+1. generator, if this session opened it:
+   - emergency (a step failed, Ctrl+C, an SLM failure): CH1 and CH2 OFF, both read back;
+   - normal end after commands that changed it (set_output / set_voltage): the same OFF,
+     until the lab answers question 34 (keep the cell's history between runs or not);
+   - normal end when it was only read: outputs untouched (reading never changes state);
+   then the connection is closed;
 2. camera: stop acquisition and close;
 3. SLM: Delete_SDK; if it fails, flag + operator notice;
 4. laser: only our serial port is closed; no command is sent (it has its own shutdown).
@@ -26,7 +31,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from pathlib import Path
 from typing import Any, Callable, Optional, TextIO, TypeVar
 
-from lab_executor.devices.base import Camera, DeviceFactories, Generator, Laser, Slm
+from lab_executor.devices.base import Camera, DeviceFactories, Generator, Laser, Slm, Status
 from lab_executor.result import now_iso
 
 SLM_FLAG = "slm_needs_reboot"
@@ -82,6 +87,34 @@ class SlmThread:
             self.pool.shutdown(wait=not self.hung)
 
 
+class _TrackedGenerator:
+    """The session's generator: remembers whether any command may have changed its outputs."""
+
+    def __init__(self, device: Generator) -> None:
+        self.device = device
+        self.changed = False
+
+    def open(self) -> None:
+        self.device.open()
+
+    def status(self) -> Status:
+        return self.device.status()
+
+    def set_output(self, enabled: bool) -> None:
+        self.changed = True  # before the call: a failed command may still have reached it
+        self.device.set_output(enabled)
+
+    def set_voltage(self, amplitude_vpp: float, frequency_hz: float) -> None:
+        self.changed = True
+        self.device.set_voltage(amplitude_vpp, frequency_hz)
+
+    def outputs_off(self) -> Status:
+        return self.device.outputs_off()
+
+    def close(self) -> None:
+        self.device.close()
+
+
 class Session:
     def __init__(
         self,
@@ -99,7 +132,7 @@ class Session:
         self.closed = False
         self.slm: Optional[SlmThread] = None
         self.camera: Optional[Camera] = None
-        self.generator: Optional[Generator] = None
+        self.generator: Optional[_TrackedGenerator] = None
         self.laser: Optional[Laser] = None
 
     # --- SLM flag ---------------------------------------------------------------------------
@@ -174,7 +207,7 @@ class Session:
     def get_generator(self) -> Generator:
         self._check_open()
         if self.generator is None:
-            self.generator = self.factories.generator()
+            self.generator = _TrackedGenerator(self.factories.generator())
             self.generator.open()
         return self.generator
 
@@ -187,8 +220,13 @@ class Session:
 
     # --- shutdown ---------------------------------------------------------------------------
 
-    def close(self, reason: str) -> dict[str, Any]:
-        """Bring every device this session touched to its safe state; never raises."""
+    def close(self, reason: str, *, emergency: bool) -> dict[str, Any]:
+        """Bring every device this session touched to its safe state; never raises.
+
+        ``emergency``: a step failed, Ctrl+C, an SLM failure - the generator's outputs go
+        OFF whatever happened before. A normal end leaves a generator that was only read
+        untouched.
+        """
         actions: dict[str, str] = {}
         notice: Optional[str] = None
 
@@ -202,7 +240,15 @@ class Session:
             return True
 
         if self.generator is not None:
-            attempt("generator_outputs_off", self.generator.outputs_off)
+            if emergency:
+                attempt("generator_outputs_off", self.generator.outputs_off)
+            elif self.generator.changed:
+                # TODO(later): lab question 34 decides whether a normal end keeps CH1 on.
+                if attempt("generator_outputs_off", self.generator.outputs_off):
+                    actions["generator_outputs_off"] += " (normal end after generator "
+                    actions["generator_outputs_off"] += "commands: rule until question 34)"
+            else:
+                actions["generator_outputs_off"] = "not touched: only read in this session"
             attempt("generator_closed", self.generator.close)
         else:
             actions["generator_outputs_off"] = "not opened in this session"

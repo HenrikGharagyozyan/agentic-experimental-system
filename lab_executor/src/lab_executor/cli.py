@@ -119,9 +119,9 @@ def _exit_code(result: Result, session: Session) -> int:
     return _STATUS_EXIT.get(result.status, EXIT_FAILED)
 
 
-def _safe_close(session: Session, reason: str) -> None:
+def _safe_close(session: Session, reason: str, *, emergency: bool) -> None:
     if session.opened and not session.closed:
-        session.close(reason)
+        session.close(reason, emergency=emergency)
 
 
 # --- run ------------------------------------------------------------------------------------
@@ -147,8 +147,10 @@ def _run(
             close_after=True,
             sleep=sleep,
         )
-    finally:  # also after Ctrl+C: nothing stays open when run ends
-        _safe_close(session, "end of run")
+    except BaseException as exc:  # unexpected error or Ctrl+C: nothing stays open
+        _safe_close(session, f"{type(exc).__name__}: {exc}", emergency=True)
+        raise
+    _safe_close(session, "end of run", emergency=False)  # normally closed by the runner
     out.write(f"Результат: {result.status} -> {args.plan_dir / RESULT_FILE}\n")
     return _exit_code(result, session)
 
@@ -212,7 +214,7 @@ def _serve(
     try:
         while True:
             if stop.exists():
-                _safe_close(session, "STOP file")
+                _safe_close(session, "STOP file", emergency=False)
                 stop.unlink()
                 heartbeat.beat("stopped", detail="STOP file")
                 out.write("Сессия завершена по файлу STOP.\n")
@@ -241,12 +243,12 @@ def _serve(
                 )
                 return code
     except KeyboardInterrupt:
-        _safe_close(session, "Ctrl+C")
+        _safe_close(session, "Ctrl+C", emergency=True)
         heartbeat.beat("stopped", batch, "Ctrl+C")
         out.write("Остановлено оператором (Ctrl+C).\n")
         return EXIT_SLM_REBOOT if _slm_reboot_needed(session) else EXIT_INTERRUPTED
     finally:
-        _safe_close(session, "serve ended")
+        _safe_close(session, "serve ended by an error", emergency=True)
 
 
 # --- entry ----------------------------------------------------------------------------------

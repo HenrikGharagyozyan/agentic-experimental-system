@@ -515,10 +515,11 @@ def test_contract_a_declined_batch_touches_nothing(
     assert "did not confirm" in result.errors[0].message
 
 
-def test_contract_device_status_runs_without_a_question(
+def test_contract_device_status_reads_without_a_question_or_a_change(
     tmp_path: Path, registry: YamlDeviceRegistry, sha: str
 ) -> None:
-    backend, _ = _backend(tmp_path, registry, sha, _spawn(tmp_path, answer=""))
+    runner = _spawn(tmp_path, answer="")
+    backend, _ = _backend(tmp_path, registry, sha, runner)
     statuses = {s.device_id: s.state for s in backend.device_status()}
     assert statuses == {
         "lab_laser": "ok",
@@ -526,3 +527,8 @@ def test_contract_device_status_runs_without_a_question(
         "lab_camera": "ok",
         "lab_generator": "ok",
     }
+    # `run` closes its session at the end; a generator that was only read keeps its outputs
+    result = json.loads((runner.batches_dir / "exp1_it01-001-status" / RESULT_FILE).read_text())
+    assert result["operator"]["asked"] is False
+    assert result["shutdown"]["reason"] == "end of run"
+    assert result["shutdown"]["actions"]["generator_outputs_off"].startswith("not touched")

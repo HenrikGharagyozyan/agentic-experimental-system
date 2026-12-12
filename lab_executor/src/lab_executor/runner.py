@@ -255,7 +255,7 @@ def execute_plan(
             current = None
     except KeyboardInterrupt:
         _fail(result, current, log, plan, "interrupted by the operator (Ctrl+C)")
-        result.shutdown = session.close("Ctrl+C")
+        result.shutdown = session.close("Ctrl+C", emergency=True)
         result.windows, result.full_frame = ctx.recorder.finish(), ctx.recorder.full_frame
         _captures(result, plan_dir)
         _finish(result, plan_dir, PARTIAL if done else FAILED)
@@ -263,11 +263,11 @@ def execute_plan(
     except Exception as exc:
         reason = f"{type(exc).__name__}: {exc}"
         _fail(result, current, log, plan, reason)
-        result.shutdown = session.close(f"error: {reason}")
+        result.shutdown = session.close(f"error: {reason}", emergency=True)
         status = PARTIAL if done else FAILED
     else:
         if close_after:
-            result.shutdown = session.close("end of run")
+            result.shutdown = session.close("end of run", emergency=False)
     result.windows, result.full_frame = ctx.recorder.finish(), ctx.recorder.full_frame
     _captures(result, plan_dir)
     return _finish(result, plan_dir, status)

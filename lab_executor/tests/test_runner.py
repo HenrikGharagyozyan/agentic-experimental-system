@@ -127,6 +127,17 @@ def test_close_after_shuts_the_session_down(tmp_path: Path, plan_dir: PlanFactor
     assert not run.bench.ch1_on and not run.bench.ch2_on
 
 
+def test_a_read_only_plan_leaves_the_generator_outputs(
+    tmp_path: Path, plan_dir: PlanFactory
+) -> None:
+    status = {**_steps(4)[0], "device_id": "lab_generator"}
+    run = Run(tmp_path, FakeBench(ch1_on=True))
+    result = run(plan_dir(steps=[status]), read=_never, close_after=True)
+    assert result["status"] == SUCCESS
+    assert run.bench.ch1_on and "generator.outputs_off" not in run.bench.journal
+    assert result["shutdown"]["actions"]["generator_outputs_off"].startswith("not touched")
+
+
 def test_a_long_lived_session_opens_each_device_once(tmp_path: Path, plan_dir: PlanFactory) -> None:
     run = Run(tmp_path)
     run(plan_dir())

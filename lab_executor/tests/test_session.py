@@ -33,7 +33,7 @@ def test_devices_open_once_and_only_when_needed(tmp_path: Path) -> None:
     for _ in range(3):
         slm.show(np.zeros(bench.slm_shape, dtype=np.uint8))
     assert bench.calls("slm.") == ["slm.open", "slm.show", "slm.show", "slm.show"]
-    session.close("end")
+    session.close("end", emergency=False)
 
 
 def test_every_slm_call_runs_on_one_thread(tmp_path: Path) -> None:
@@ -49,7 +49,7 @@ def test_every_slm_call_runs_on_one_thread(tmp_path: Path) -> None:
     bench.call = record  # type: ignore[method-assign]
     session = _session(bench, tmp_path)
     session.get_slm().show(np.zeros(bench.slm_shape, dtype=np.uint8))
-    session.close("end")
+    session.close("end", emergency=False)
     assert len(threads) == 3 and len(set(threads)) == 1
     assert threads[0] != threading.current_thread().name
 
@@ -59,7 +59,7 @@ def test_shutdown_order_and_both_outputs_off(tmp_path: Path) -> None:
     session = _session(bench, tmp_path)
     _open_all(session)
     bench.journal.clear()
-    record = session.close("end of session")
+    record = session.close("error", emergency=True)
     assert bench.journal == [
         "generator.outputs_off",
         "generator.close",
@@ -74,11 +74,48 @@ def test_shutdown_order_and_both_outputs_off(tmp_path: Path) -> None:
         session.get_camera()
 
 
+def test_a_generator_only_read_keeps_its_outputs_at_a_normal_end(tmp_path: Path) -> None:
+    bench = FakeBench(ch1_on=True)  # the lab left CH1 on: the cell has a history
+    session = _session(bench, tmp_path)
+    session.get_generator().status()
+    record = session.close("end of run", emergency=False)
+    assert bench.calls("generator.") == ["generator.open", "generator.status", "generator.close"]
+    assert bench.ch1_on and bench.ch2_on
+    assert record["actions"]["generator_outputs_off"].startswith("not touched")
+
+
+def test_a_changed_generator_goes_off_at_a_normal_end_until_question_34(tmp_path: Path) -> None:
+    bench = FakeBench()
+    session = _session(bench, tmp_path)
+    session.get_generator().set_voltage(3.0, 7000.0)
+    record = session.close("end of run", emergency=False)
+    assert "generator.outputs_off" in bench.journal and not bench.ch1_on
+    assert "question 34" in record["actions"]["generator_outputs_off"]
+
+
+def test_a_failed_generator_command_still_counts_as_a_change(tmp_path: Path) -> None:
+    bench = FakeBench(ch1_on=True, fail={"generator.set_output(False)": OSError("VISA")})
+    session = _session(bench, tmp_path)
+    with pytest.raises(OSError):
+        session.get_generator().set_output(False)
+    session.close("end of run", emergency=False)
+    assert "generator.outputs_off" in bench.journal
+
+
+def test_an_emergency_switches_off_even_a_generator_only_read(tmp_path: Path) -> None:
+    bench = FakeBench(ch1_on=True)
+    session = _session(bench, tmp_path)
+    session.get_generator().status()
+    record = session.close("Ctrl+C", emergency=True)
+    assert not bench.ch1_on and not bench.ch2_on
+    assert record["actions"]["generator_outputs_off"].startswith("done")
+
+
 def test_untouched_generator_is_not_opened_for_shutdown(tmp_path: Path) -> None:
     bench = FakeBench()
     session = _session(bench, tmp_path)
     session.get_camera()
-    record = session.close("end")
+    record = session.close("end", emergency=False)
     assert bench.calls("generator.") == []
     assert record["actions"]["generator_outputs_off"] == "not opened in this session"
 
@@ -92,7 +129,7 @@ def test_a_failing_action_does_not_skip_the_others(tmp_path: Path) -> None:
     )
     session = _session(bench, tmp_path)
     _open_all(session)
-    record = session.close("error")
+    record = session.close("error", emergency=True)
     assert record["actions"]["generator_outputs_off"].startswith("failed: RuntimeError")
     assert record["actions"]["camera_closed"].startswith("failed: KeyboardInterrupt")
     assert bench.calls("slm.close") == ["slm.close"] and bench.calls("laser.close")
@@ -102,7 +139,7 @@ def test_failed_slm_close_raises_the_reboot_flag(tmp_path: Path) -> None:
     bench = FakeBench(fail={"slm.close": RuntimeError("Delete_SDK returned 1")})
     session = _session(bench, tmp_path)
     session.get_slm()
-    record = session.close("end")
+    record = session.close("end", emergency=False)
     assert "перезагрузка ПК" in record["operator_notice"]
     flag = json.loads((tmp_path / SLM_FLAG).read_text(encoding="utf-8"))
     assert "Delete_SDK" in flag["reason"]
@@ -114,7 +151,7 @@ def test_failed_slm_close_raises_the_reboot_flag(tmp_path: Path) -> None:
         next_session.get_slm()
     assert later.journal == []  # the SDK is never touched again
     next_session.get_generator()  # other devices still work
-    next_session.close("end")
+    next_session.close("end", emergency=False)
 
 
 def test_hanging_slm_open_times_out(tmp_path: Path) -> None:
@@ -125,7 +162,7 @@ def test_hanging_slm_open_times_out(tmp_path: Path) -> None:
         session.get_slm()
     assert session.must_exit
     assert (tmp_path / SLM_FLAG).exists()
-    record = session.close("SLM hung")
+    record = session.close("SLM hung", emergency=True)
     assert record["actions"]["slm_closed"].startswith("not attempted")
     assert bench.calls("slm.close") == []  # never call into a stuck SDK
     assert record["actions"]["generator_outputs_off"].startswith("done")

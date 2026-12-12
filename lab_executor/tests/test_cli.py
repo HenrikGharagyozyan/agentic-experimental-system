@@ -67,6 +67,24 @@ def test_run_succeeds_and_closes_everything(
     assert "Результат: SUCCESS" in console.out.getvalue()
 
 
+def test_run_of_status_reads_never_switches_the_generator_off(
+    tmp_path: Path, plan_dir: PlanFactory, bench: FakeBench
+) -> None:
+    bench.ch1_on = True  # CH1 on before we start: the cell's history must survive a read
+    steps = [
+        {**example_steps()[4], "index": 0, "device_id": "lab_generator"},
+        {**example_steps()[4], "index": 1},
+    ]
+    folder = plan_dir(steps=steps)
+    assert Console(tmp_path)("run", str(folder), answers="") == cli.EXIT_OK
+    assert bench.ch1_on and bench.ch2_on
+    assert "generator.outputs_off" not in bench.journal
+    assert bench.calls("generator.") == ["generator.open", "generator.status", "generator.close"]
+    result = _result(folder)
+    assert not result["operator"]["asked"]
+    assert result["shutdown"]["actions"]["generator_outputs_off"].startswith("not touched")
+
+
 @pytest.mark.parametrize(
     ("extra", "answers", "code"),
     [
