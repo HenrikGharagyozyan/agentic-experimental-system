@@ -132,7 +132,7 @@ def test_tm_measured_before_settling_is_worse(
         backend.execute(LASER_ON)
         _set(backend, 2.0, dwell)
         values[dwell] = _calibrate(backend)
-    # 0.79 vs 0.90 with these seeds
+    # 0.72 vs 0.88 with these seeds
     assert values[600.0]["blind_r_mean"] > values[0.0]["blind_r_mean"] + 0.05
 
 

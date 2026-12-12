@@ -40,6 +40,9 @@ uv run expsys run --scenario two_foci_coupling        # тонкая среда,
 uv run expsys run --scenario runner_out_of_range      # валидатор отклоняет 500 мВт
 uv run expsys run --scenario low_signal_diagnostics   # мало света → низкий snr → 10 мВт → успех
 uv run expsys run --scenario tm_single_point_lab_protocol  # протокол TM лаборатории: joint gate → 9 кадров → успех
+uv run expsys run --scenario lc_cell_qualification_dwell   # двойник LCC: dwell 5 с не хватает → 300 с → settled
+uv run expsys run --scenario tm_voltage_sweep_hysteresis   # двойник LCC: TM вверх и вниз 1–12 Vpp, гистерезис D
+uv run expsys run --scenario voltage_history_stability     # двойник LCC: 1,5 Vpp снизу и сверху (как retry02)
 uv run expsys show <experiment_id>                    # сводка прогона
 ```
 
@@ -76,6 +79,19 @@ uv run expsys knowledge --full   # весь системный промпт Scie
 uv run python scripts/tm_protocol_report.py   # уровень 2 пропускается, если нет data/lab
 ```
 
+Двойник ЖК-ячейки (среда симуляции `lcc`, `scientific_core/lcc_twin.py`) подогнан к
+таблицам лаборатории; параметры лежат в `configs/worlds/lcc_twin.yaml` (только наши
+подобранные числа). Перекалибровать / сверить / напечатать отчёт двойник ↔ лаборатория:
+
+```bash
+uv run python scripts/calibrate_lcc_twin.py           # отчёт (только агрегаты)
+uv run python scripts/calibrate_lcc_twin.py --check   # конфиг совпадает с новым fit?
+uv run python scripts/calibrate_lcc_twin.py --write   # записать configs/worlds/lcc_twin.yaml
+```
+
+Время в симуляции виртуальное: выдержки (`dwell`) и кадры двигают часы backend, никто не
+спит. Пути к конфигам относительны текущей папки — запускайте из корня репозитория.
+
 Тесты, читающие `data/lab`, пропускаются, если папки нет (у других разработчиков и в CI).
 
 ### Типы экспериментов
@@ -85,8 +101,9 @@ Scientist выбирает `task_type` из каталога
 новый тип добавляется правкой YAML. У каждого типа есть цель, входы, выходы, критерии
 (только метрики `scientific_core`), правило приёмки лаборатории и статус: `implemented`,
 `simulation_only` или `planned`. Тип вне каталога допустим, если Scientist задал о нём
-open question. Из лабораторных типов работает `tm_single_point` (симуляция, критерий
-`joint_gate ≥ 1`), остальные пока `planned`.
+open question. Из лабораторных типов работают (симуляция) `tm_single_point`
+(`joint_gate ≥ 1`) и на двойнике LCC `lc_cell_qualification`, `tm_voltage_sweep`,
+`voltage_history_stability`; остальные пока `planned`.
 
 ### С настоящей LLM (OpenRouter)
 
@@ -120,15 +137,16 @@ EXPSYS_RUN_LIVE=1 uv run pytest -m live   # реальный OpenRouter (нуж�
 ## Структура
 
 ```
-configs/devices/simulation.yaml   Device Registry (симуляция; вымышленные значения)
+configs/devices/simulation.yaml   Device Registry (симуляция; генератор — история лаборатории, не подтверждено)
 configs/scenarios/*.yaml          демо-сценарии: задача + мир симуляции + ответы FakeLLM
 configs/experiment_types.yaml     каталог типов экспериментов (выбор task_type)
+configs/worlds/lcc_twin.yaml      подобранные параметры двойника LCC (scripts/calibrate_lcc_twin.py)
 data/knowledge/cards/*.md         карточки знаний: статьи + материалы лаборатории (тег lab)
 docs/lab/                         наши заметки о лаборатории (материалы лаборатории — локально)
 src/experimental_system/
   schemas/         Pydantic-контракты (extra="forbid")
   devices/         YAML-реестр + Safety Validator
-  scientific_core/ оптика, модели T, Изинг, GGS/GS, метрики, вычисление Metrics
+  scientific_core/ оптика, модели T, Изинг, GGS/GS, протокол TM, двойник LCC, метрики
   optimization/    быстрый внутренний цикл (batch-flip, simulated annealing)
   backends/        интерфейс backend + SimulationBackend
   knowledge/       карточки → knowledge pack (проверка, лимит размера)
