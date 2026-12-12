@@ -24,6 +24,7 @@ def settings() -> Settings:
         scenarios_dir=REPO / "configs/scenarios",
         knowledge_cards_dir=REPO / "data/knowledge/cards",
         experiment_types_path=REPO / "configs/experiment_types.yaml",
+        report_figures=False,  # agent logic only; figures are tested in test_report_figures
     )
 
 

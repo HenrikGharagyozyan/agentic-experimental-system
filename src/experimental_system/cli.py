@@ -13,6 +13,7 @@ from experimental_system.app import knowledge_pack, run_task, scenario_task
 from experimental_system.config import ConfigError, Settings
 from experimental_system.experiment_types import ExperimentTypeError
 from experimental_system.knowledge.cards import KnowledgePackError
+from experimental_system.orchestrator.report import write_final_report
 from experimental_system.scenarios import ScenarioError, list_scenarios, load_scenario
 from experimental_system.schemas.devices import DeviceCommand
 from experimental_system.schemas.state import ExperimentState
@@ -143,6 +144,31 @@ def show(experiment_id: Annotated[str, typer.Argument(help="Run id (directory in
     except StorageError as exc:
         raise _fail(str(exc)) from exc
     _print_summary(state, run_dir)
+
+
+@app.command()
+def report(
+    experiment_id: Annotated[str, typer.Argument(help="Run id (directory in runs/)")],
+    figures: Annotated[
+        bool, typer.Option("--figures/--no-figures", help="Draw figures into runs/<id>/figures")
+    ] = True,
+) -> None:
+    """Rebuild the figures and final_report.md of a saved run (no agents, no LLM calls)."""
+    settings = _settings()
+    run_dir = settings.runs_dir / experiment_id
+    if not run_dir.is_dir():
+        raise _fail(f"no run {experiment_id!r} in {settings.runs_dir}")
+    store = RunStore(settings.runs_dir, experiment_id)
+    try:
+        state = store.load_state()
+    except StorageError as exc:
+        raise _fail(str(exc)) from exc
+    written = write_final_report(state, store, figures=figures)
+    if written.figures is not None:
+        typer.echo(f"Рисунков: {len(written.figures.figures)} ({run_dir / 'figures'})")
+        for err in written.figures.errors:
+            typer.secho(f"  рисунок не построен: {err}", fg=typer.colors.YELLOW)
+    typer.echo(f"Отчёт: {written.path}")
 
 
 def _print_summary(state: ExperimentState, run_dir: Path) -> None:

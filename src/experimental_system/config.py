@@ -49,6 +49,7 @@ class Settings(BaseSettings):
     max_llm_calls: int = Field(default=40, gt=0)  # agent calls per run (each <= max attempts)
     require_approval: bool = False
     runs_dir: Path = Path("runs")
+    report_figures: bool = True  # draw figures into runs/<id>/figures and the final report
     registry_path: Path = Path("configs/devices/simulation.yaml")
     scenarios_dir: Path = Path("configs/scenarios")
 

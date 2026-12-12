@@ -44,10 +44,20 @@ uv run expsys run --scenario lc_cell_qualification_dwell   # двойник LCC:
 uv run expsys run --scenario tm_voltage_sweep_hysteresis   # двойник LCC: TM вверх и вниз 1–12 Vpp, гистерезис D
 uv run expsys run --scenario voltage_history_stability     # двойник LCC: 1,5 Vpp снизу и сверху (как retry02)
 uv run expsys show <experiment_id>                    # сводка прогона
+uv run expsys report <experiment_id>                  # пересобрать рисунки и отчёт
 ```
 
 Результаты: `runs/<experiment_id>/` — `state.json`, `iterations/`, `arrays/*.npy`,
-`llm_calls.jsonl`, `final_report.md` (отчёт на русском).
+`llm_calls.jsonl`, `figures/*.png`, `final_report.md` (отчёт на русском: таблицы и
+рисунки; под каждым рисунком — что показано, как читать и вывод с числами). Рисунки строит
+детерминированный код, не LLM; `EXPSYS_REPORT_FIGURES=false` их отключает.
+
+Те же рисунки TM и регистрации по реальным точкам лаборатории (нужна локальная папка
+`data/lab/`, в git её нет):
+
+```bash
+uv run python scripts/lab_tm_figures.py   # → runs/lab_figures/README.md + PNG
+```
 
 ### Научные знания (knowledge pack)
 
@@ -133,11 +143,17 @@ uv run expsys run --scenario ising_ground_state --llm openrouter --model <дру
 ## Разработка
 
 ```bash
-uv run pytest                    # ~20 с
+uv run pytest                    # параллельно (pytest-xdist, -n auto), ~45 с на 4 ядрах
+uv run pytest -n 0               # последовательно (~60 с): для отладки, pdb, print
 uv run ruff check . && uv run ruff format --check .
 uv run mypy                      # strict (src, tests, scripts)
 EXPSYS_RUN_LIVE=1 uv run pytest -m live   # реальный OpenRouter (нужен ключ, платно)
 ```
+
+Параллельный запуск задан в `addopts` (`-n auto --dist loadgroup`). Тесты, которым нужна
+фикстура `scenario_run`, `conftest.py` отправляет на один воркер, иначе каждый воркер
+прогонял бы сценарии заново. Ещё `conftest.py` делает OpenBLAS однопоточным: без этого
+многопоточный BLAS в нескольких воркерах перегружает ядра, и прогон зависает.
 
 ## Структура
 
@@ -159,6 +175,7 @@ src/experimental_system/
   llm/             LLMClient, OpenRouter, FakeLLM, логирование и бюджет
   agents/ prompts/ Scientist, Experiment, Runner, Analyst + системные промпты
   orchestrator/    граф LangGraph, отчёт
+  figures/         рисунки отчёта: данные → подписи (RU) → PNG (matplotlib)
   storage/         runs/<id>/…
   app.py cli.py    сборка компонентов и CLI `expsys`
 ```

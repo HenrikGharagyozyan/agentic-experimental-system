@@ -108,3 +108,24 @@ def test_model_option_overrides_all_agents(monkeypatch: pytest.MonkeyPatch) -> N
     settings = seen["settings"]
     assert isinstance(settings, Settings)
     assert settings.model_for("scientist") == settings.model_for("analyst") == "vendor/m"
+
+
+def test_report_rebuilds_figures_and_report(isolated: Path) -> None:
+    result = runner.invoke(app, ["run", "--scenario", "runner_out_of_range"])
+    assert result.exit_code == 0, result.output
+    [run_dir] = list((isolated / "runs").iterdir())
+    built = sorted(p.name for p in (run_dir / "figures").glob("*.png"))
+    assert built  # the run itself drew figures
+    (run_dir / "final_report.md").unlink()
+    (run_dir / "figures" / built[0]).unlink()
+    (run_dir / "figures" / "stale.png").write_bytes(b"old")
+    rebuilt = runner.invoke(app, ["report", run_dir.name])
+    assert rebuilt.exit_code == 0, rebuilt.output
+    assert f"Рисунков: {len(built)}" in rebuilt.output
+    assert sorted(p.name for p in (run_dir / "figures").glob("*.png")) == built
+    report = (run_dir / "final_report.md").read_text(encoding="utf-8")
+    assert all(f"figures/{name}" in report for name in built)
+    plain = runner.invoke(app, ["report", run_dir.name, "--no-figures"])
+    assert plain.exit_code == 0 and "Рисунков" not in plain.output
+    assert "![" not in (run_dir / "final_report.md").read_text(encoding="utf-8")
+    assert runner.invoke(app, ["report", "missing"]).exit_code == 1

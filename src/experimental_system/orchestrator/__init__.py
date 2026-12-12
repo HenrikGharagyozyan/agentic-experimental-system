@@ -6,7 +6,7 @@ from experimental_system.orchestrator.graph import (
     Orchestrator,
     OrchestratorDeps,
 )
-from experimental_system.orchestrator.report import render_report
+from experimental_system.orchestrator.report import render_report, write_final_report
 
 __all__ = [
     "MAX_RUNNER_CORRECTIONS",
@@ -14,4 +14,5 @@ __all__ = [
     "Orchestrator",
     "OrchestratorDeps",
     "render_report",
+    "write_final_report",
 ]
