@@ -137,6 +137,11 @@ class Session:
 
     # --- devices ----------------------------------------------------------------------------
 
+    @property
+    def opened(self) -> bool:
+        """Some device was created in this session (and may need the shutdown)."""
+        return any(d is not None for d in (self.slm, self.camera, self.generator, self.laser))
+
     def _check_open(self) -> None:
         if self.closed:
             raise SessionError("the session is closed (after a shutdown); start a new one")

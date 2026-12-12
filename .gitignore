@@ -31,6 +31,9 @@ htmlcov/
 # Experiment runs (state, arrays, reports) — generated
 runs/
 
+# Lab executor state on the lab PC: lock file, slm_needs_reboot flag
+lab_executor/state/
+
 # Scientific papers (copyrighted PDFs) — kept locally, not committed
 data/papers/*.pdf
 
