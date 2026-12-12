@@ -5,7 +5,7 @@ LLM-агент Scientist получает в системном промпте �
 знаний (поиска по статьям нет). Агент цитирует карточки по `card_id`; числа он не
 считает — все расчёты делает детерминированный код (`scientific_core`).
 
-- Карточек: 15; размер: 38286 символов; sha256: `0addc30c9160c4b4ff235d1f81d258ea20cac4d32bf3878b76ffa8b1300687e2`
+- Карточек: 15; размер: 39400 символов; sha256: `b2bb99447029cb39433b5c9adaf78769f2f665ad51251fa316cac3002f86f70b`
 - Источники: `data/knowledge/cards/*.md`. Первоисточники — три статьи в `data/papers/`
   (Delloye et al. 2023; Huang et al. 2021; Zhao & Chi 2020) и **неопубликованные
   материалы лаборатории** PhotonicsAI (ЕГУ): карточки с тегом `lab` и пометкой
@@ -55,6 +55,12 @@ LLM-агент Scientist получает в системном промпте �
     (`lab_ising_plan`).
 14. Общее правило в шапке пакета: числа в лабораторных карточках — история прогонов, а
     не допустимые настройки приборов (факты об устройствах — только из Device Registry).
+15. **Наши** пометки к LCC-карточкам (*Note (our simulation)* в `lcc_voltage_locality`,
+    *Note (our digital twin)* в `lcc_settling_and_history`): разброс D между реализациями
+    спекла и смещение её среднего ниже «огибающей»; две константы установления двойника
+    (0,5 с — зафиксирована, медленная 11–45 с — определена плохо). Плюс два новых факта из
+    данных лаборатории: ветка спуска снята только после 12 Vpp (*Open*); шаги вверх в
+    retry02 декоррелируют картину сильнее шагов вниз.
 
 Ниже, после разделителя, — дословный текст пакета.
 
@@ -456,7 +462,9 @@ Transients (Oct 2026):
   OFF over 10 min r(first, last) 0.888 with mean brightness 8.02 -> 8.01; 1.5 Vpp reached
   from below r 0.751 vs from above 0.927 within the 300 s dwell; between the two
   histories at 1.5 Vpp r 0.574 at the start and 0.778 at the end. Order and time were not
-  counterbalanced (one run).
+  counterbalanced (one run). In the same run steps up (1.0 -> 1.2 -> 1.5 -> 2.0 Vpp)
+  decorrelated the pattern much more than steps down (2.0 -> 1.75 -> 1.5 Vpp); consecutive
+  frames correlated at r ~0.97-0.98 (the repeatability ceiling).
 - RC cycles: 8 Vpp after a 600 s dwell gave 99.8% of late frames with r >= 0.90, while
   1 Vpp stayed unstable within 20 min; returning to 4 Vpp after 180 s gave a reference r
   of only 0.231 (cycle 6). Between preparations even the same-macro power changed.
@@ -478,6 +486,12 @@ Illumination change (separate from voltage): after the light changed, the first 
 (0.05 s) had 11-12% of the original brightness, > 90% recovered after 2.5-2.6 s. With
 constant light the global CV was 0.5-0.9% but 15-18% over the 16 windows: a stable mean
 brightness does not imply a stable per-window response.
+
+Note (our digital twin, not a lab result): a phenomenological model fitted to these
+data (configs/worlds/lcc_twin.yaml, scripts/calibrate_lcc_twin.py) needs a fast component
+(fixed at 0.5 s; most of the change) plus a slow one of tens of seconds (11-45 s, poorly
+determined by one run) and a slow random drift. So 5-30 s dwells leave visible motion,
+while after ~5 slow constants (minutes) only drift remains.
 
 Open (lab): separate electrical history, illumination and drift (repeat identical
 voltage paths on different preparations/days; measure cell voltage, temperature, input
@@ -508,7 +522,8 @@ Measured (Oct 2026, 4x4, 1.0 W, 512 fit + 128 held-out masks):
   0.15 at 1.1, rising to ~0.38 at 2.7-3.6, ~0.33 at 6, ~0.39 at 8, 0.57 at 10,
   0.82 at 12 Vpp. The dip 3.6 -> 6 Vpp appeared in all six ascending series.
 - Descending, no selection (12 -> 0.3 Vpp, then OFF; 6 passes): D ~ 0.15-0.21 from OFF
-  to 8 Vpp, 0.84 at 10 and 0.86 at 12 Vpp.
+  to 8 Vpp, 0.84 at 10 and 0.86 at 12 Vpp. Open: this branch was measured only after a
+  12 Vpp excursion; whether a smaller reversal (e.g. 4 -> 2 Vpp) lands on it is unknown.
 - So the same setpoint gives different D going up vs down (e.g. 1.0 Vpp: 0.07 up vs 0.19
   down; 2.85 Vpp: 0.38 up vs 0.21 down). Note: this is consistent with hysteresis or a
   long history dependence, but the lab has NOT separated it from drift, different
@@ -524,6 +539,12 @@ High voltage (>= ~10 Vpp): TM fits are not reliable. 12 Nov ascending square run
 and 7/21 down; the lab concludes estimates above ~10 Vpp are unfit for firm conclusions.
 Suspected causes (open): registration, SLM LUT, grating phase-amplitude response, stray
 coherent light, scalar 3x3-window model, too weak phase excitation.
+
+Note (our simulation, to be checked): D is computed from ONE fitted TM, i.e. one speckle
+realisation. For a random speckle with a given interaction length, D scatters between
+realisations (about +-0.05 at D ~ 0.35 on the 4x4 grid) and its mean is below the
+"envelope" value |w_jj|^2 / sum_i |w_ij|^2 (0.70 instead of 0.82). Single-run differences
+of a few hundredths are therefore not evidence by themselves.
 
 Note: voltages are generator setpoints; the voltage actually across the cell (load,
 cable, DC offset) is unknown. Historical values, not allowed device ranges.

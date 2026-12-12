@@ -22,7 +22,8 @@ Measured (Oct 2026, 4x4, 1.0 W, 512 fit + 128 held-out masks):
   0.15 at 1.1, rising to ~0.38 at 2.7-3.6, ~0.33 at 6, ~0.39 at 8, 0.57 at 10,
   0.82 at 12 Vpp. The dip 3.6 -> 6 Vpp appeared in all six ascending series.
 - Descending, no selection (12 -> 0.3 Vpp, then OFF; 6 passes): D ~ 0.15-0.21 from OFF
-  to 8 Vpp, 0.84 at 10 and 0.86 at 12 Vpp.
+  to 8 Vpp, 0.84 at 10 and 0.86 at 12 Vpp. Open: this branch was measured only after a
+  12 Vpp excursion; whether a smaller reversal (e.g. 4 -> 2 Vpp) lands on it is unknown.
 - So the same setpoint gives different D going up vs down (e.g. 1.0 Vpp: 0.07 up vs 0.19
   down; 2.85 Vpp: 0.38 up vs 0.21 down). Note: this is consistent with hysteresis or a
   long history dependence, but the lab has NOT separated it from drift, different
@@ -38,6 +39,12 @@ High voltage (>= ~10 Vpp): TM fits are not reliable. 12 Nov ascending square run
 and 7/21 down; the lab concludes estimates above ~10 Vpp are unfit for firm conclusions.
 Suspected causes (open): registration, SLM LUT, grating phase-amplitude response, stray
 coherent light, scalar 3x3-window model, too weak phase excitation.
+
+Note (our simulation, to be checked): D is computed from ONE fitted TM, i.e. one speckle
+realisation. For a random speckle with a given interaction length, D scatters between
+realisations (about +-0.05 at D ~ 0.35 on the 4x4 grid) and its mean is below the
+"envelope" value |w_jj|^2 / sum_i |w_ij|^2 (0.70 instead of 0.82). Single-run differences
+of a few hundredths are therefore not evidence by themselves.
 
 Note: voltages are generator setpoints; the voltage actually across the cell (load,
 cable, DC offset) is unknown. Historical values, not allowed device ranges.

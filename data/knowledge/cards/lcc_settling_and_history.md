@@ -18,7 +18,9 @@ Transients (Oct 2026):
   OFF over 10 min r(first, last) 0.888 with mean brightness 8.02 -> 8.01; 1.5 Vpp reached
   from below r 0.751 vs from above 0.927 within the 300 s dwell; between the two
   histories at 1.5 Vpp r 0.574 at the start and 0.778 at the end. Order and time were not
-  counterbalanced (one run).
+  counterbalanced (one run). In the same run steps up (1.0 -> 1.2 -> 1.5 -> 2.0 Vpp)
+  decorrelated the pattern much more than steps down (2.0 -> 1.75 -> 1.5 Vpp); consecutive
+  frames correlated at r ~0.97-0.98 (the repeatability ceiling).
 - RC cycles: 8 Vpp after a 600 s dwell gave 99.8% of late frames with r >= 0.90, while
   1 Vpp stayed unstable within 20 min; returning to 4 Vpp after 180 s gave a reference r
   of only 0.231 (cycle 6). Between preparations even the same-macro power changed.
@@ -40,6 +42,12 @@ Illumination change (separate from voltage): after the light changed, the first 
 (0.05 s) had 11-12% of the original brightness, > 90% recovered after 2.5-2.6 s. With
 constant light the global CV was 0.5-0.9% but 15-18% over the 16 windows: a stable mean
 brightness does not imply a stable per-window response.
+
+Note (our digital twin, not a lab result): a phenomenological model fitted to these
+data (configs/worlds/lcc_twin.yaml, scripts/calibrate_lcc_twin.py) needs a fast component
+(fixed at 0.5 s; most of the change) plus a slow one of tens of seconds (11-45 s, poorly
+determined by one run) and a slow random drift. So 5-30 s dwells leave visible motion,
+while after ~5 slow constants (minutes) only drift remains.
 
 Open (lab): separate electrical history, illumination and drift (repeat identical
 voltage paths on different preparations/days; measure cell voltage, temperature, input
