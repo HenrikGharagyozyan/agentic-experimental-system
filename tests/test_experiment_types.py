@@ -45,11 +45,25 @@ def test_valid_type_and_catalog_lookup() -> None:
         ({"success_criteria": []}, "needs success_criteria"),
         ({"status": "simulation_only", "success_criteria": []}, "needs success_criteria"),
         ({"owner": "me"}, "owner"),  # extra fields are rejected
+        ({"priority": "high"}, "priority"),
     ],
 )
 def test_invalid_type_is_rejected(overrides: dict[str, Any], message: str) -> None:
     with pytest.raises(ValidationError, match=message):
         ExperimentType.model_validate(_type(**overrides))
+
+
+def test_out_of_scope_type_needs_no_criteria_and_priority_defaults_to_main() -> None:
+    dropped = ExperimentType.model_validate(_type(status="out_of_scope", success_criteria=[]))
+    assert dropped.status == "out_of_scope" and dropped.priority == "main"
+    assert ExperimentType.model_validate(_type(priority="low")).priority == "low"
+
+
+def test_repository_priorities_follow_the_lab() -> None:
+    """Main cycle registration -> TM -> Ising; cell stability/history only when needed."""
+    catalog = load_experiment_types(CATALOG)
+    low = {t.type_id for t in catalog.types if t.priority == "low"}
+    assert low == {"lc_cell_qualification", "voltage_history_stability"}
 
 
 def test_planned_type_may_have_no_criteria() -> None:
@@ -124,7 +138,7 @@ CATALOG = REPO / "configs" / "experiment_types.yaml"
 def test_repository_catalog_is_valid() -> None:
     catalog = load_experiment_types(CATALOG)  # schema + metrics known to scientific_core
     statuses = {t.status for t in catalog.types}
-    assert statuses == {"implemented", "simulation_only", "planned"}
+    assert statuses == {"implemented", "simulation_only", "planned", "out_of_scope"}
 
 
 def test_scenario_task_types_are_in_the_catalog() -> None:
@@ -160,7 +174,14 @@ def test_lab_types_cite_lab_sources() -> None:
             "tm_voltage_sweep",
             "voltage_history_stability",
         }
-        expected = "implemented" if type_id in implemented else "planned"
+        out_of_scope = {"optical_reservoir_computing", "scaling_and_alternative_tasks"}  # no RC
+        expected = (
+            "implemented"
+            if type_id in implemented
+            else "out_of_scope"
+            if type_id in out_of_scope
+            else "planned"
+        )
         assert found.status == expected, type_id
         assert found.lab_acceptance, type_id
         assert any(s.startswith("docs/lab/") for s in found.sources), type_id

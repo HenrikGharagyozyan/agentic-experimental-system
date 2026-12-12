@@ -31,7 +31,16 @@ def scientist_system_prompt(pack: KnowledgePack) -> str:
 
 # What the Scientist needs to choose a type; inputs/outputs/sources are for humans and the
 # planning agents, and the sources point to local files the LLM cannot read.
-_TYPE_FIELDS = {"type_id", "title", "goal", "status", "success_criteria", "lab_acceptance", "notes"}
+_TYPE_FIELDS = {
+    "type_id",
+    "title",
+    "goal",
+    "status",
+    "priority",
+    "success_criteria",
+    "lab_acceptance",
+    "notes",
+}
 
 
 def experiment_types_payload(catalog: ExperimentTypeCatalog) -> list[dict[str, Any]]:
@@ -81,12 +90,20 @@ def run_scientist(
                     f"success criterion uses unknown metric {criterion.metric!r}; "
                     f"use only: {sorted(METRICS)}"
                 )
+        in_scope = sorted(t.type_id for t in experiment_types.types if t.status != "out_of_scope")
+        chosen = experiment_types.get(spec.task_type)
+        if chosen is not None and chosen.status == "out_of_scope":
+            problems.append(
+                f"task_type {spec.task_type!r} is out of scope: the lab decided not to do this "
+                "experiment in this system. Choose an in-scope type and state in "
+                "open_questions that the requested experiment is out of scope"
+            )
         if spec.task_type not in experiment_types.ids and not any(
             spec.task_type in question for question in spec.open_questions
         ):
             problems.append(
                 f"task_type {spec.task_type!r} is not in the experiment type catalog; choose "
-                f"one of {sorted(experiment_types.ids)}, or keep the new type and add an "
+                f"one of {in_scope}, or keep the new type and add an "
                 f"open question that names {spec.task_type!r} and says why no catalog type fits"
             )
         if (

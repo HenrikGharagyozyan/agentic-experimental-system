@@ -61,6 +61,12 @@ TYPES = ExperimentTypeCatalog.model_validate(
                 "status": "planned",
                 "lab_acceptance": "mean blind r >= 0.90",
             },
+            {
+                "type_id": "optical_reservoir_computing",
+                "title": "Optical RC",
+                "goal": "Forecast chaos",
+                "status": "out_of_scope",
+            },
         ]
     }
 )
@@ -85,7 +91,14 @@ def test_prompts_exist() -> None:
 
 def test_scientist_prompt_explains_the_experiment_type_catalog() -> None:
     prompt = load_prompt("scientist")
-    for word in ("`experiment_types`", "`implemented`", "`simulation_only`", "`planned`"):
+    for word in (
+        "`experiment_types`",
+        "`implemented`",
+        "`simulation_only`",
+        "`planned`",
+        "`out_of_scope`",
+        "`priority`",
+    ):
         assert word in prompt
     assert "lab_acceptance" in prompt and "open question that" in prompt
     assert "tagged `lab`" in prompt  # lab cards are physics, not device settings
@@ -154,6 +167,19 @@ def test_scientist_new_task_type_needs_an_open_question() -> None:
     feedback = llm.calls[1][-1].content
     assert "'speckle_memory_effect' is not in the experiment type catalog" in feedback
     assert "ising_ground_state" in feedback and "tm_single_point" in feedback
+    assert "optical_reservoir_computing" not in feedback  # never offered
+
+
+def test_scientist_out_of_scope_type_is_rejected_even_with_an_open_question() -> None:
+    rc = _spec(
+        task_type="optical_reservoir_computing",
+        open_questions=["optical_reservoir_computing: is it allowed?"],
+    )
+    llm = FakeLLM("scientist", [rc, _spec()])
+    spec = run_scientist(llm, PACK, ScientistInput(task=TASK), experiment_types=TYPES)
+    assert spec.task_type == "ising_ground_state"
+    assert "'optical_reservoir_computing' is out of scope" in llm.calls[1][-1].content
+    assert '"out_of_scope"' in llm.calls[0][1].content  # the Scientist sees the status
 
 
 def test_scientist_catalog_types_need_no_open_question() -> None:
