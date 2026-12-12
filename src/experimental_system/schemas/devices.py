@@ -53,6 +53,9 @@ class OperationSpec(Contract):
     name: Identifier
     description: str = ""
     parameters: list[ParameterSpec] = Field(default_factory=list)
+    # True only for a query that changes no device setting (lab rule: reading needs no
+    # operator confirmation). The default False is the safe side: unknown = changes state.
+    read_only: bool = False
 
     @model_validator(mode="after")
     def _check_unique_parameters(self) -> Self:
@@ -86,6 +89,10 @@ class DeviceSpec(Contract):
     kind: Identifier  # free id ("slm", "camera", ...), not a closed enum
     description: str = ""
     operations: list[OperationSpec] = Field(min_length=1)
+    # How the lab executor reaches, identifies and drives the device: transport, expected
+    # serial number, fixed SDK/write settings, the LUT file. Human-verified facts (the YAML
+    # names the source of each); fixed, never command parameters, never shown to agents.
+    driver: dict[Identifier, ScalarValue] = Field(default_factory=dict)
     # TODO(later): settle_time, dependencies between devices.
 
     @model_validator(mode="after")
@@ -104,11 +111,20 @@ class RegistryDocument(Contract):
     name: Identifier
     simulation_only: bool  # True: fictional values, never valid for real hardware
     notice: str = ""
+    # Who checked this file against the real instruments (and when), e.g. "A. Lab, 2026-12-20".
+    # None: an unverified draft - the lab executor refuses real devices with it.
+    verified_by: NonEmptyStr | None = None
     devices: list[DeviceSpec] = Field(min_length=1)
 
     @model_validator(mode="after")
     def _check_unique_devices(self) -> Self:
         _require_unique([d.device_id for d in self.devices], "device_id")
+        return self
+
+    @model_validator(mode="after")
+    def _check_verification(self) -> Self:
+        if self.simulation_only and self.verified_by is not None:
+            raise ValueError("a simulation-only registry describes no real device to verify")
         return self
 
 

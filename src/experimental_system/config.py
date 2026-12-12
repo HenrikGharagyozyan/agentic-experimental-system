@@ -18,6 +18,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 AppEnv = Literal["dev", "test"]
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 StructuredMode = Literal["auto", "json_schema", "text"]
+BackendKind = Literal["simulation", "lab"]
+LabMode = Literal["spawn", "queue"]
+LabDevices = Literal["real", "fake"]
 AgentName = Literal["scientist", "experiment", "runner", "analyst"]
 AGENT_NAMES: tuple[AgentName, ...] = ("scientist", "experiment", "runner", "analyst")
 
@@ -49,8 +52,24 @@ class Settings(BaseSettings):
     max_llm_calls: int = Field(default=40, gt=0)  # agent calls per run (each <= max attempts)
     require_approval: bool = False
     runs_dir: Path = Path("runs")
+    report_figures: bool = True  # draw figures into runs/<id>/figures and the final report
     registry_path: Path = Path("configs/devices/simulation.yaml")
     scenarios_dir: Path = Path("configs/scenarios")
+
+    # --- lab (real devices on the lab PC, lab executor) ------------------------------------
+    backend: BackendKind = "simulation"
+    lab_registry_path: Path = Path("configs/devices/lab.yaml")
+    lab_executor_dir: Path = Path("lab_executor")  # holds registry/lab.json, the executor's limits
+    # spawn: one executor per batch in this console; queue: a running `lab_executor serve`
+    lab_mode: LabMode = "spawn"
+    lab_python: Path = Path("python")  # the executor's interpreter: the lab's myenv python.exe
+    lab_devices: LabDevices = "real"  # fake: the executor's in-memory devices (rehearsals)
+    lab_queue_dir: Path = Path("runs/lab_queue")  # queue mode: the folder `serve` watches
+    lab_timeout_s: float = Field(default=4 * 3600.0, gt=0)  # queue mode: wait for one batch
+    # Camera windows whose means are recorded per frame: (K, 2) .npy of centres (x, y), px.
+    # Experiment geometry (from the registration), not a device fact. None: no captures.
+    lab_detectors_path: Path | None = None
+    lab_half_window_px: float = Field(default=1.5, gt=0, le=64)  # 1.5 = 3 x 3 pixel windows
 
     # --- LLM provider (OpenRouter, OpenAI-compatible API) ---------------------------------
     openrouter_api_key: SecretStr | None = Field(
@@ -85,6 +104,7 @@ class Settings(BaseSettings):
         "experiment_model",
         "runner_model",
         "analyst_model",
+        "lab_detectors_path",
         mode="before",
     )
     @classmethod

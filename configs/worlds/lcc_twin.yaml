@@ -5,6 +5,8 @@
 # only after a 12 Vpp excursion; the twin uses it for any reversal (open question).
 # Above ~10 Vpp the lab's TM fits are unreliable for unknown reasons (open question);
 # the twin keeps the measured D there but flags such points (validated_max_vpp).
+# The generator frequency of the fitted data is not known yet (open question); the
+# twin has no frequency dependence, and the 7 kHz registry default is not a fit.
 source: data/lab/data/summary_tables/tmdp_23_voltage_six_run_summary.csv (ascending, Oct 2026); data/lab/data/summary_tables/summary.json
   (descending + OFF, Oct 2026); data/lab/data/voltage_history_retry02 (fixed-mask stability, 26 Oct 2026)
 reference_grid_side: 4

@@ -25,7 +25,10 @@ def run_runner(
 ) -> CommandBatch:
     payload: dict[str, Any] = {
         "plan": plan,
-        "device_registry": [d.model_dump(mode="json") for d in registry.list_devices()],
+        # driver settings (ports, serial numbers, SDK paths) are for the lab executor only
+        "device_registry": [
+            d.model_dump(mode="json", exclude={"driver"}) for d in registry.list_devices()
+        ],
         "device_statuses": list(statuses),
     }
     if rejected:

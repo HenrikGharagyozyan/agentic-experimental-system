@@ -1,0 +1,181 @@
+# Device Registry for the REAL lab setup (lab executor, docs/lab/).
+#
+# UNVERIFIED DRAFT. Sources of every value:
+#   [answers] docs/lab/LAB_ANSWERS.md - the lab head's answers of 12 Dec 2026;
+#   [audit]   docs/lab/driver_interfaces.md - audit of the lab PC, 12 Dec 2026 (local file,
+#             not in git): facts read from the lab's code, configs and saved logs;
+#   [hw]      docs/lab/hardware_audit.md - hardware audit, 2 Dec 2026 (local file).
+# Values the audits mark "unknown" are not here (SLM and laser serial numbers, camera
+# limits, amplifier gain, real load and voltage at the cell). An operation or parameter
+# that is not listed is rejected by the Safety Validator and by the lab executor. Open
+# questions: docs/lab/OPEN_QUESTIONS.md, section "Lab executor".
+#
+# verified_by stays empty until a person checks this file on the bench; while it is empty
+# the lab executor refuses to run real devices (fakes and --dry-run only).
+#
+# read_only: true marks a query that changes no device setting. Lab rule ([answers] §2):
+# reading device state needs no confirmation; every run that changes device state needs
+# the operator's "yes". Default false = changes state.
+#
+# driver: fixed settings of the lab executor's driver (transport, identity, SDK settings),
+# never command parameters and never shown to the agents.
+
+name: lab
+simulation_only: false
+notice: "unverified draft - real devices disabled until verified_by is set"
+verified_by: null
+
+devices:
+  - device_id: lab_laser
+    kind: laser
+    description: >-
+      532 nm CW laser, Viper V-5 controller on COM1. Read-only in this draft: our system
+      does not set power or switch emission or the shutter. The lab's power range
+      1.0-2.5 W, never below or above ([answers] §3), goes to a set_power operation once
+      the lab decides. On an error or Ctrl+C the executor does not touch the laser: it has
+      its own shutdown.
+    driver:
+      # [audit] §1.4: COM1, 19200 bit/s, 8N1, CRLF, read and write timeout 3 s, reply up
+      # to the prompt ">"; queries ?S (shutter), ?L (emission), ?P (controller power)
+      port: COM1
+      baud_rate: 19200
+      data_bits: 8
+      parity: "N"
+      stop_bits: 1
+      line_ending: "\r\n"
+      prompt: ">"
+      timeout_s: 3.0
+    operations:
+      - name: read_status
+        description: >-
+          Query shutter (?S), emission (?L) and the controller's power telemetry (?P, W);
+          changes nothing. ?P is the controller's value, not the optical power at the SLM.
+        read_only: true
+        parameters: []
+
+  - device_id: lab_slm
+    kind: slm
+    description: >-
+      Phase-only SLM (Meadowlark, Blink SDK, PCIe board 1). One SDK session per executor
+      process, opened once, closed once; no needless re-initialisation, no parallel
+      access; an SDK failure is recovered only by rebooting the PC ([answers] §2). The LUT
+      is the manufacturer's hardware setting: the executor loads only the one file below
+      when the SDK opens, and checks its hash first; it is never a parameter and never
+      changed ([answers] §6).
+    driver:
+      # [audit] §1.1, §3: ctypes loads the wrapper from the system SDK directory
+      sdk_dir: "C:/Program Files/Meadowlark Optics/Blink OverDrive Plus/SDK"
+      wrapper_dll: Blink_C_wrapper.dll
+      board: 1
+      # [audit] §1.1: the global LUT of the working configuration; [hw] §1: its SHA-256
+      lut_file: "C:/Program Files/Meadowlark Optics/Blink OverDrive Plus/LUT Files/slm5855_at532_PCIe.LUT"
+      lut_sha256: f03ff4abad869c387a8e0979b3cb8aba86ab0ee8069a4b5c65dd0f091ce91a3c
+      # [audit] §1.1: Create_SDK(bit depth 8, nematic 1, RAM 1, GPU 0, 20 transient
+      # frames, regional LUT NULL)
+      bit_depth: 8
+      nematic: true
+      ram_write_enable: true
+      use_gpu: false
+      max_transient_frames: 20
+      # [audit] §1.1: raster 1920 x 1152, array (1152, 1920) uint8; the executor also
+      # compares Get_image_width / Get_image_height after opening
+      width_px: 1920
+      height_px: 1152
+      # [audit] §1.1: December write profile (no external pulses, software camera
+      # trigger): Write_image(wait_for_trigger=0, flip=0, refresh=0, 5000 ms),
+      # ImageWriteComplete(5000 ms), 60 ms wait after the write completes
+      wait_for_trigger: 0
+      flip: 0
+      refresh: 0
+      write_timeout_ms: 5000
+      write_complete_timeout_ms: 5000
+      settle_after_write_ms: 60
+      # [audit] §1.1: the lab's worker gives up after 60 s in the opening stage
+      open_timeout_s: 60.0
+    operations:
+      - name: show_mask
+        description: >-
+          Display one phase mask. The mask is a uint8 array file attached to the plan step,
+          not a parameter.
+        parameters: []
+
+  - device_id: lab_camera
+    kind: camera
+    description: >-
+      Mono camera (Alkeria Celera, alkusb3). Exposure, ROI, frame rate and gain are not set
+      by our system: their limits are unknown ([audit] §2), the operator configures the
+      camera and we only capture with a software trigger.
+    driver:
+      # [audit] §1.2: last confirmed serial number; whether index 0 is this camera today
+      # is unknown, so the executor compares serial_number after opening
+      serial_number: A0805E3B
+      # [audit] §2: December profiles use the software trigger
+      trigger: software
+      # [audit] §2: the working acquisition polls the buffer for up to 1.2 s and makes up
+      # to three attempts
+      frame_timeout_s: 1.2
+      capture_attempts: 3
+    operations:
+      - name: read_status
+        description: "Query serial number, ROI, acquisition state and frame counter; changes nothing."
+        read_only: true
+        parameters: []
+      - name: capture
+        description: >-
+          Capture one frame with the current SLM mask. Changes no camera setting, but it is
+          part of a run on the bench, so it is not marked read-only and needs the operator's
+          confirmation.
+        parameters: []
+
+  - device_id: lab_generator
+    kind: generator
+    description: >-
+      Function generator driving the liquid-crystal cell (RIGOL DG812, CH1, sine).
+      OFF means the CH1 output is switched off, not 0.1 Vpp and not a disconnected cell
+      ([answers] §4); in the lab's code zero volts is CH1 OFF ([audit] §1.3), so 0 Vpp is
+      set_output(enabled=false), not set_voltage. Amplifier, real load and the voltage at
+      the cell are unknown ([audit] §1.3). Cell reset by the lab: OFF 2 min -> voltage ->
+      wait 2 min ([answers] §4). On an error or Ctrl+C the executor switches CH1 and CH2
+      off and reads both back.
+    driver:
+      # [audit] §1.3: December resource and *IDN? of 10 Dec 2026
+      # "Rigol Technologies,DG812,DG8A265103083,00.02.06.00.01"; the executor compares
+      # model and serial number with *IDN? when it opens the generator
+      visa_resource: "USB0::0x1AB1::0x0643::DG8A265103083::INSTR"
+      model: DG812
+      serial_number: DG8A265103083
+      visa_timeout_ms: 3000
+      channel: 1
+      # [audit] §1.3: December profile: :OUTP1:LOAD INF, :SOUR1:FUNC SIN,
+      # :SOUR1:VOLT:UNIT VPP, :SOUR1:VOLT:OFFS 0
+      load: INF
+      function: SIN
+      amplitude_unit: VPP
+      offset_v: 0.0
+      # [audit] §1.3: readback check of the December code
+      readback_tolerance_vpp: 0.002
+      readback_tolerance_hz: 1.0
+    operations:
+      - name: read_status
+        description: "Query identity, amplitude, frequency, waveform, load and both output states; changes nothing."
+        read_only: true
+        parameters: []
+      - name: set_output
+        description: "Switch the CH1 output on or off, then wait dwell seconds."
+        parameters:
+          - {name: enabled, kind: bool}
+          # dwell is a software wait of our system, not a device fact; 1 h cap is our policy
+          - {name: dwell, kind: float, unit: s, minimum: 0.0, maximum: 3600.0, required: false, default: 0.0, description: "wait after switching (settling of the cell)"}
+      - name: set_voltage
+        description: >-
+          Set the CH1 sine amplitude and frequency, switch the output on and wait dwell
+          seconds before anything else is measured.
+        parameters:
+          # [answers] §4: working range up to 12 Vpp; [audit] §1.3: with the output ON the
+          # lab's code accepts amplitudes from 0.1 Vpp, zero is CH1 OFF
+          - {name: amplitude, kind: float, unit: Vpp, minimum: 0.1, maximum: 12.0}
+          # [audit] §1.3: the lab's runs used 1, 5, 7, 10, 15 and 20 kHz; the cycle and RC
+          # series ran at 7 kHz
+          - {name: frequency, kind: float, unit: Hz, minimum: 1000.0, maximum: 20000.0, required: false, default: 7000.0}
+          # [answers] §4: a 2 min wait is enough (default 120 s)
+          - {name: dwell, kind: float, unit: s, minimum: 0.0, maximum: 3600.0, required: false, default: 120.0, description: "wait after the change (the lab: 2 min is enough)"}

@@ -34,8 +34,9 @@ For every task, however small:
      state machine) — explain it in 2–5 sentences with a tiny example.
 5. **Tests.** Every component gets tests. Run them and show me the result.
 6. **Stop at the end of each step** and wait for my review before continuing.
-7. **Never commit or push.** I make all git commits and pushes myself. You may suggest a
-   commit message.
+7. **Local commits are allowed, push is forbidden.** You may commit on the current
+   `feature/*` branch (Conventional Commits); never commit on `main` or `develop`. I make
+   all pushes myself.
 8. Never install new dependencies, delete files, or change project configuration
    (`pyproject.toml`, `.claude/`, CI) without asking first.
 
@@ -54,7 +55,7 @@ If I say "объясни" or "почему", explain in more depth before contin
 **Current mode: fast MVP.** We are building a minimal end-to-end skeleton tonight.
 Steps may be a bit larger (one milestone step = one reviewable chunk), explanations stay
 short and focused on decisions and new concepts — but approval before writing code and
-the "no commits" rule still apply. Prefer the simplest working solution; mark anything
+the "no push" rule still apply. Prefer the simplest working solution; mark anything
 deferred with `# TODO(later):`.
 
 ## Architecture in one paragraph
@@ -75,8 +76,9 @@ Flow: Scientist → Experiment → Runner → Analyst → (route back or finish)
 
 Non-LLM parts: **Device Registry** (YAML/JSON: devices, parameters, ranges, units),
 **Safety Validator** (rejects any command outside the registry in code), **Scientific
-Core** (all math), **Optimization Engine**, **Execution backends** (Simulation now,
-Hardware via MCP later, one common interface), **Knowledge Base** (scientific retrieval
+Core** (all math), **Optimization Engine**, **Execution backends** (Simulation now;
+Hardware through the lab executor as a subprocess + JSON, a network variant is possible
+later; one common interface), **Knowledge Base** (scientific retrieval
 for the Scientist), **Storage**, **LLM provider layer**.
 Agents exchange **Pydantic models**, never free text.
 

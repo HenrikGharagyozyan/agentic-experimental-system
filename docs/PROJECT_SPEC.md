@@ -81,7 +81,7 @@ The execution backend supports two modes:
 Both must implement a common backend interface. The Runner does not know which one is
 active.
 
-The Hardware Backend and MCP integration will be implemented later, after the laboratory equipment and existing MCP interfaces are understood.
+The Hardware Backend talks to a lab executor on the lab PC as a subprocess + JSON (plan and result files); a network variant is possible later. Device drivers are implemented after the laboratory equipment is understood.
 
 ### Analyst Agent
 
@@ -163,7 +163,7 @@ Preferred initial stack:
 - FastAPI (introduced when needed)
 - SQLite initially
 - PostgreSQL as a future option
-- MCP for future hardware integration
+- Subprocess + JSON for hardware integration (a network variant is possible later)
 
 Use asynchronous execution where it is beneficial, but avoid unnecessary complexity.
 
@@ -195,7 +195,7 @@ Implement incrementally:
 7. Optimization Engine.
 8. Storage and persistence.
 9. API and observability.
-10. Hardware Backend and MCP integration.
+10. Hardware Backend (lab executor: subprocess + JSON).
 
 The initial MVP must execute a complete experiment cycle in simulation:
 

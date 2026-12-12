@@ -6,8 +6,19 @@ Used by the CLI and by the end-to-end tests, so both exercise exactly the same a
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
+import numpy.typing as npt
+
+from experimental_system.backends.base import ExecutionBackend
+from experimental_system.backends.lab import (
+    ExecutorRunner,
+    LabBackend,
+    QueueRunner,
+    SpawnRunner,
+)
 from experimental_system.backends.simulation import SimulationBackend, SimulationWorld
-from experimental_system.config import Settings
+from experimental_system.config import ConfigError, Settings
+from experimental_system.devices.lab_export import LabExportStale, current_export_sha256
 from experimental_system.devices.yaml_registry import YamlDeviceRegistry
 from experimental_system.experiment_types import load_experiment_types
 from experimental_system.knowledge.cards import (
@@ -49,6 +60,62 @@ def experiment_types(settings: Settings) -> ExperimentTypeCatalog:
     return load_experiment_types(settings.experiment_types_path)
 
 
+@dataclass(frozen=True)
+class LabSetup:
+    """Everything the lab backend needs that can be checked before a run directory exists."""
+
+    registry: YamlDeviceRegistry
+    registry_sha256: str
+    detectors: npt.NDArray[np.float64] | None
+
+
+def lab_setup(settings: Settings) -> LabSetup:
+    """Lab registry, the hash of the executor's copy (must be current), detector windows."""
+    registry = YamlDeviceRegistry.from_file(settings.lab_registry_path)
+    try:
+        sha = current_export_sha256(
+            registry, settings.lab_registry_path.as_posix(), settings.lab_executor_dir
+        )
+    except LabExportStale as exc:
+        raise ConfigError(str(exc)) from exc
+    detectors = None
+    if settings.lab_detectors_path is not None:
+        try:
+            detectors = np.asarray(
+                np.load(settings.lab_detectors_path, allow_pickle=False), dtype=np.float64
+            )
+        except (OSError, ValueError) as exc:
+            raise ConfigError(f"cannot read EXPSYS_LAB_DETECTORS_PATH: {exc}") from exc
+        if detectors.ndim != 2 or detectors.shape[1] != 2 or not np.isfinite(detectors).all():
+            raise ConfigError(
+                f"{settings.lab_detectors_path}: need a finite (K, 2) array of window centres "
+                f"(x, y), got shape {detectors.shape}"
+            )
+    return LabSetup(registry, sha, detectors)
+
+
+def lab_backend(
+    settings: Settings, setup: LabSetup, store: RunStore, experiment_id: str
+) -> LabBackend:
+    runner: ExecutorRunner
+    if settings.lab_mode == "queue":
+        runner = QueueRunner(settings.lab_queue_dir, settings.lab_timeout_s)
+    else:
+        runner = SpawnRunner(
+            settings.lab_python, settings.lab_executor_dir, store.dir / "lab", settings.lab_devices
+        )
+    return LabBackend(
+        setup.registry,
+        store,
+        runner,
+        run_id=experiment_id,
+        registry_sha256=setup.registry_sha256,
+        devices=settings.lab_devices,
+        detectors=setup.detectors,
+        half_window_px=settings.lab_half_window_px,
+    )
+
+
 def run_task(
     task: TaskRequest,
     *,
@@ -64,11 +131,17 @@ def run_task(
     preflight(llm_kind, settings)
     knowledge = knowledge or knowledge_pack(settings)  # fails before a run dir exists
     types = experiment_types(settings)  # likewise
+    lab = lab_setup(settings) if settings.backend == "lab" else None  # likewise
     experiment_id = experiment_id or new_experiment_id()
     store = RunStore(runs_dir or settings.runs_dir, experiment_id)
-    registry = YamlDeviceRegistry.from_file(settings.registry_path)
-    world = scenario.world if scenario is not None else SimulationWorld()
-    backend = SimulationBackend(registry, world, store)
+    backend: ExecutionBackend
+    if lab is not None:
+        registry = lab.registry
+        backend = lab_backend(settings, lab, store, experiment_id)
+    else:
+        registry = YamlDeviceRegistry.from_file(settings.registry_path)
+        world = scenario.world if scenario is not None else SimulationWorld()
+        backend = SimulationBackend(registry, world, store)
     budget = CallBudget(limit=settings.max_llm_calls)
     llms = build_clients(
         llm_kind,
@@ -93,6 +166,7 @@ def run_task(
             store=store,
             budget=budget,
             approver=approver,
+            report_figures=settings.report_figures,
         )
     )
     state = orchestrator.run(task, max_iterations=iterations, experiment_id=experiment_id)

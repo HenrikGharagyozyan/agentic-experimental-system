@@ -8,7 +8,7 @@ code. An LLM never produces any of these values.
 import math
 import operator
 from collections import OrderedDict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import numpy as np
@@ -60,7 +60,7 @@ def compute_points(execution: ExecutionResult, load: ArrayLoader) -> list[PointM
     return _evaluate(execution, load)[1]
 
 
-def _group_by_command(execution: ExecutionResult) -> OrderedDict[str, dict[str, Measurement]]:
+def group_by_command(execution: ExecutionResult) -> OrderedDict[str, dict[str, Measurement]]:
     """One group per producing command (fallback: per step) - preserves execution order."""
     steps: OrderedDict[str, dict[str, Measurement]] = OrderedDict()
     for m in execution.measurements:
@@ -72,7 +72,7 @@ def _group_by_command(execution: ExecutionResult) -> OrderedDict[str, dict[str, 
 def _evaluate(
     execution: ExecutionResult, load: ArrayLoader
 ) -> tuple[dict[str, float], list[PointMetrics]]:
-    steps = _group_by_command(execution)
+    steps = group_by_command(execution)
     values: dict[str, float] = {}
     points: list[PointMetrics] = []
     frames = [m.value for m in execution.measurements if m.name == "n_frames"]
@@ -83,7 +83,7 @@ def _evaluate(
         values["saturation_fraction"] = float(max(saturation))
 
     qualities = [
-        signal_quality(load(_ref(step, "noise_frames")), load(_ref(step, "noise_modes")))
+        signal_quality(load(array_ref(step, "noise_frames")), load(array_ref(step, "noise_modes")))
         for step in steps.values()
         if "noise_frames" in step and "noise_modes" in step
     ]
@@ -102,7 +102,7 @@ def _evaluate(
         if "stability_frames" in step:
             values.update(_stability_values(step, load))
         if "series_voltages" in step:
-            series = _series_points(step, load)
+            series = series_points(step, load)
             series_values = _series_values(step, series, load)
             flagged = series_values.pop("outside_validated_range")
             values.update(series_values)
@@ -131,7 +131,7 @@ def _evaluate(
     return finite, points
 
 
-def _ref(step: dict[str, Measurement], name: str) -> str:
+def array_ref(step: dict[str, Measurement], name: str) -> str:
     ref = step[name].data_ref
     if ref is None:
         raise ValueError(f"measurement {name!r} has no data_ref")
@@ -143,8 +143,8 @@ def _calibration_values(step: dict[str, Measurement], load: ArrayLoader) -> dict
     if "calibration_converged_fraction" in step:  # GGS only: the lab fit has no stopping rule
         out["calibration_converged_fraction"] = step["calibration_converged_fraction"].value
     if "tm_reference" in step:
-        estimate = load(_ref(step, "tm_estimate"))
-        truth = load(_ref(step, "tm_reference"))
+        estimate = load(array_ref(step, "tm_estimate"))
+        truth = load(array_ref(step, "tm_reference"))
         out["tm_correlation"] = float(metrics.row_correlations(estimate, truth).mean())
     return out
 
@@ -152,14 +152,14 @@ def _calibration_values(step: dict[str, Measurement], load: ArrayLoader) -> dict
 def _lab_protocol_values(step: dict[str, Measurement], load: ArrayLoader) -> dict[str, float]:
     """Blind-set quality of the lab TM protocol (docs/lab/TM_PROTOCOL_NOTES.md)."""
     return _lab_values(
-        np.asarray(load(_ref(step, "tm_codes")), dtype=np.uint8),
-        np.asarray(load(_ref(step, "tm_observed")), dtype=np.float64),
-        load(_ref(step, "tm_coefficients")),
-        _split(step),
+        np.asarray(load(array_ref(step, "tm_codes")), dtype=np.uint8),
+        np.asarray(load(array_ref(step, "tm_observed")), dtype=np.float64),
+        load(array_ref(step, "tm_coefficients")),
+        split_slices(step),
     )
 
 
-def _split(step: dict[str, Measurement]) -> dict[str, slice]:
+def split_slices(step: dict[str, Measurement]) -> dict[str, slice]:
     n_blind = int(step["tm_blind_masks"].value)
     return tm_protocol.SplitCounts(
         train=int(step["tm_train_masks"].value),
@@ -219,24 +219,24 @@ def _stability_dict(
 
 def _stability_values(step: dict[str, Measurement], load: ArrayLoader) -> dict[str, float]:
     """qualify_cell: one fixed-mask record."""
-    return _stability_dict(load(_ref(step, "stability_frames")), step["r_settled"].value)
+    return _stability_dict(load(array_ref(step, "stability_frames")), step["r_settled"].value)
 
 
-def _series_points(
+def series_points(
     step: dict[str, Measurement], load: ArrayLoader
 ) -> list[tuple[str, dict[str, float]]]:
     """(label, values) per point of tm_voltage_sweep / voltage_history."""
-    voltages = load(_ref(step, "series_voltages"))
-    approach = load(_ref(step, "series_approach"))
-    outside = load(_ref(step, "series_outside"))
-    history = load(_ref(step, "history_frames")) if "history_frames" in step else None
+    voltages = load(array_ref(step, "series_voltages"))
+    approach = load(array_ref(step, "series_approach"))
+    outside = load(array_ref(step, "series_outside"))
+    history = load(array_ref(step, "history_frames")) if "history_frames" in step else None
     tm = None
     if "series_tm_coefficients" in step:
         tm = (
-            load(_ref(step, "series_tm_codes")),
-            load(_ref(step, "series_tm_observed")),
-            load(_ref(step, "series_tm_coefficients")),
-            _split(step),
+            load(array_ref(step, "series_tm_codes")),
+            load(array_ref(step, "series_tm_observed")),
+            load(array_ref(step, "series_tm_coefficients")),
+            split_slices(step),
         )
     points = []
     for i, (v, a, o) in enumerate(zip(voltages, approach, outside, strict=True)):
@@ -250,7 +250,7 @@ def _series_points(
                 _stability_dict(
                     history[i],
                     step["r_settled"].value,
-                    load(_ref(step, "stability_times")),
+                    load(array_ref(step, "stability_times")),
                     step["settle_window"].value,
                 )
             )
@@ -271,19 +271,22 @@ def _series_points(
     return points
 
 
+def is_trusted_point(values: Mapping[str, float]) -> bool:
+    """A series point whose TM can be believed: correlation gate passed and the voltage
+    inside the validated range. Only there locality_d means something."""
+    return values.get("correlation_gate") == 1.0 and values.get("outside_validated_range") == 0.0
+
+
 def _series_values(
     step: dict[str, Measurement],
     points: list[tuple[str, dict[str, float]]],
     load: ArrayLoader,
 ) -> dict[str, float]:
-    """Series summary. Trusted point = correlation gate passed and not outside the
-    validated range: only there locality_d means something."""
+    """Series summary over the points; locality only from trusted points."""
     values = [v for _, v in points]
     out = {"outside_validated_range": max(v["outside_validated_range"] for v in values)}
     if any("blind_r_mean" in v for v in values):
-        trusted = [
-            v.get("correlation_gate") == 1.0 and v["outside_validated_range"] == 0.0 for v in values
-        ]
+        trusted = [is_trusted_point(v) for v in values]
         out["series_points"] = float(len(values))
         out["series_trusted_points"] = float(sum(trusted))
         out["series_correlation_passed"] = float(sum(v["correlation_gate"] for v in values))
@@ -301,7 +304,7 @@ def _series_values(
         if gap is not None:
             out["hysteresis_gap"] = gap
     if "history_frames" in step:
-        history = load(_ref(step, "history_frames"))
+        history = load(array_ref(step, "history_frames"))
         out["history_r_start"], out["history_r_end"] = cell_stability.history_correlation(
             history[0], history[1]
         )
@@ -320,10 +323,10 @@ def _focus_values(step: dict[str, Measurement]) -> dict[str, float]:
 
 
 def _ising_values(step: dict[str, Measurement], load: ArrayLoader) -> dict[str, float]:
-    replicas = load(_ref(step, "ising_replicas")).astype(np.int8)
-    trajectories = load(_ref(step, "ising_trajectories"))
-    targets = [int(t) for t in load(_ref(step, "ising_targets"))]
-    tm = load(_ref(step, "tm_reference"))
+    replicas = load(array_ref(step, "ising_replicas")).astype(np.int8)
+    trajectories = load(array_ref(step, "ising_trajectories"))
+    targets = [int(t) for t in load(array_ref(step, "ising_targets"))]
+    tm = load(array_ref(step, "tm_reference"))
     coupling = ising.coupling_matrix(tm, targets)
     energies = ising.energy(coupling, replicas)
     best = int(np.argmin(energies))

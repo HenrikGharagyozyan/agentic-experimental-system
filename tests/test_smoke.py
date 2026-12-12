@@ -58,3 +58,9 @@ def test_invalid_value_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_get_settings_is_cached() -> None:
     assert get_settings() is get_settings()
+
+
+def test_report_figures_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert Settings(_env_file=None).report_figures is True
+    monkeypatch.setenv("EXPSYS_REPORT_FIGURES", "false")
+    assert Settings(_env_file=None).report_figures is False

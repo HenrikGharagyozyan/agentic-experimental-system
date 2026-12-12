@@ -4,6 +4,11 @@ SIMULATION HYPOTHESIS, not physics: a minimal model that reproduces the lab's me
 curves (cards lcc_voltage_locality, lcc_settling_and_history), fitted by
 scripts/calibrate_lcc_twin.py. Nothing here explains WHY the cell behaves so.
 
+Drive frequency: the twin has none. Its curves come from lab data whose generator
+frequency is not known yet (open question; the lab's runs used 1-20 kHz). The 7 kHz
+default of the generator in the registries is the lab's current working frequency, NOT
+the frequency the twin was calibrated at.
+
 State of the cell = a scalar configuration coordinate u (in Vpp-equivalent units) plus
 the equilibrium locality D it relaxes to, and the branch it is on:
 - branch "up" (the last setpoint change was an increase, or came from OFF):
