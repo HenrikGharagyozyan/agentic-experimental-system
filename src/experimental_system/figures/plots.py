@@ -11,9 +11,10 @@ import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.lines import Line2D
 from matplotlib.patches import Rectangle
+from matplotlib.ticker import MaxNLocator
 
 from experimental_system.figures import style
-from experimental_system.figures.data import BLIND_SETS, TmCorrelationData, TmData
+from experimental_system.figures.data import BLIND_SETS, SeriesData, TmCorrelationData, TmData
 
 _BLIND_LABEL = {"blind_full": "blind_full (codes 0-255)", "blind_half": "blind_half (codes 0-127)"}
 
@@ -186,4 +187,102 @@ def tm_correlation(d: TmCorrelationData, title: str, path: Path) -> Path:
         ax.set_xlabel("Camera output (mode)")
         ax.set_ylabel("Row correlation with true TM")
         _index_ticks(ax, m)
+        return style.save(fig, path, title)
+
+
+# --- voltage series --------------------------------------------------------------------------
+
+_APPROACH = ((True, "up (from below)"), (False, "down (from above)"))
+
+
+def series_locality(d: SeriesData, title: str, path: Path) -> Path:
+    """Locality D vs voltage per approach; filled = trusted point, hollow = not trusted."""
+    with style.styled():
+        fig = style.new_figure()
+        ax = fig.add_subplot()
+        handles = []
+        for k, (up, label) in enumerate(_APPROACH):
+            pts = sorted(
+                (p for p in d.points if p.up is up and p.locality_d is not None),
+                key=lambda p: p.voltage,
+            )
+            if not pts:
+                continue
+            color = style.SERIES[k]
+            v = np.array([p.voltage for p in pts])
+            dd = np.array([p.locality_d for p in pts], dtype=np.float64)
+            ok = np.array([p.trusted for p in pts])
+            ax.plot(v, dd, color=color, linewidth=1.5, alpha=0.5, zorder=2)
+            ax.scatter(
+                v[ok],
+                dd[ok],
+                s=48,
+                color=color,
+                edgecolor=style.SURFACE,
+                linewidth=1.5,
+                zorder=3,
+            )
+            ax.scatter(
+                v[~ok],
+                dd[~ok],
+                s=48,
+                facecolor=style.SURFACE,
+                edgecolor=color,
+                linewidth=1.5,
+                zorder=3,
+            )
+            handles.append(_dot(color, label))
+            for p in pts:
+                if p.outside:
+                    ax.annotate(
+                        "outside validated range",
+                        xy=(p.voltage, p.locality_d),
+                        xytext=(-10, 0),
+                        textcoords="offset points",
+                        ha="right",
+                        va="center",
+                        fontsize=8,
+                        color=style.INK_2,
+                    )
+        if any(not p.trusted for p in d.points):
+            handles.append(_dot(style.INK_2, "not trusted", hollow=True))
+        voltages = sorted({p.voltage for p in d.points})
+        if len(voltages) == 1:  # e.g. voltage_history: one voltage, two approaches
+            ax.set_xticks(voltages)
+            ax.set_xlim(voltages[0] - 1.0, voltages[0] + 1.0)
+        ax.set_xlabel("Cell voltage (Vpp)")
+        ax.set_ylabel("Locality D (diagonal power fraction)")
+        ax.set_ylim(bottom=0.0)
+        fig.legend(handles=handles, loc="outside lower center", ncols=len(handles))
+        return style.save(fig, path, title)
+
+
+def series_gates(d: SeriesData, title: str, path: Path) -> Path:
+    """Points per approach: total, correlation gate, joint gate, trusted."""
+    categories = ("points", "correlation gate", "joint gate", "trusted")
+    groups = [(k, label, d.counts(up)) for k, (up, label) in enumerate(_APPROACH)]
+    groups = [g for g in groups if g[2].total]
+    x = np.arange(len(categories))
+    width = 0.16  # about 24 px per bar at the default figure size
+    with style.styled():
+        fig = style.new_figure()
+        ax = fig.add_subplot()
+        for i, (k, label, c) in enumerate(groups):
+            values = (c.total, c.correlation, c.joint, c.trusted)
+            offset = (i - (len(groups) - 1) / 2) * width
+            bars = ax.bar(
+                x + offset,
+                values,
+                width=width * 0.9,
+                color=style.SERIES[k],
+                label=label,
+                linewidth=0,
+            )
+            ax.bar_label(bars, padding=2, fontsize=9, color=style.INK)
+        ax.set_xticks(x, categories)
+        ax.set_ylabel("Number of points")
+        ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+        ax.grid(axis="x", visible=False)
+        ax.margins(y=0.15)
+        fig.legend(loc="outside lower center", ncols=len(groups))
         return style.save(fig, path, title)

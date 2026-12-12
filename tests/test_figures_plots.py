@@ -3,9 +3,10 @@
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from experimental_system.figures import captions, plots
-from experimental_system.figures.data import IterationData, TmData, iteration_data
+from experimental_system.figures.data import IterationData, SeriesData, TmData, iteration_data
 from scenario_runs import ScenarioRunner
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -57,3 +58,22 @@ def test_tm_correlation_figure(scenario_run: ScenarioRunner, tmp_path: Path) -> 
     [(_, corr)] = _data(scenario_run, "tm_calibration_focusing").tm_correlation
     path = tmp_path / "corr.png"
     assert_png(plots.tm_correlation(corr, captions.tm_correlation(corr).title, path))
+
+
+# --- voltage series --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", ["tm_voltage_sweep_hysteresis", "voltage_history_stability"])
+def test_series_figures(scenario_run: ScenarioRunner, tmp_path: Path, name: str) -> None:
+    [(_, series)] = _data(scenario_run, name).series
+    loc = plots.series_locality(series, captions.series_locality(series).title, tmp_path / "d.png")
+    assert_png(loc)
+    gates = plots.series_gates(series, captions.series_gates(series).title, tmp_path / "g.png")
+    assert_png(gates)
+
+
+def test_series_one_direction_only(scenario_run: ScenarioRunner, tmp_path: Path) -> None:
+    [(_, series)] = _data(scenario_run, "tm_voltage_sweep_hysteresis").series
+    up_only = SeriesData(tuple(p for p in series.points if p.up), None)
+    assert_png(plots.series_locality(up_only, "up only", tmp_path / "d.png"))
+    assert_png(plots.series_gates(up_only, "up only", tmp_path / "g.png"))
