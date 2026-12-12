@@ -57,7 +57,9 @@ def test_tm_captions(scenario_run: ScenarioRunner) -> None:
     assert f"{tm.min_r[tm.worst]:.3f} у детектора {tm.worst}" in blind.caption
     scatter = captions.tm_scatter(tm)
     _check(scatter)
-    assert f"worst detector {tm.worst}" in scatter.title
+    assert (
+        scatter.title == f"Even the worst detector follows the model: r = {tm.min_r[tm.worst]:.3f}"
+    )
 
 
 def _lab_like(r_full: float, r_half: float, reference: bool) -> TmData:

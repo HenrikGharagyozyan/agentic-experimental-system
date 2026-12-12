@@ -132,9 +132,13 @@ def tm_blind_r(d: TmData) -> FigureText:
 
 def tm_scatter(d: TmData) -> FigureText:
     w, b = d.worst, d.best
+    title = (
+        f"Even the worst detector follows the model: r = {d.min_r[w]:.3f}"
+        if d.min_r[w] >= d.gate_r
+        else f"Worst detector {w} misses the model: r = {d.min_r[w]:.3f} < {d.gate_r:.2f}"
+    )
     return FigureText(
-        f"Prediction vs measurement: worst detector {w} (r = {d.min_r[w]:.3f}), "
-        f"best {b} (r = {d.min_r[b]:.3f})",
+        title,
         _caption(
             "Предсказанная моделью интенсивность против измеренной на слепых масках для "
             f"худшего (детектор {w}) и лучшего (детектор {b}) детектора; цвет — выборка, "
@@ -142,7 +146,7 @@ def tm_scatter(d: TmData) -> FigureText:
             "Чем ближе точки к диагонали y = x, тем лучше модель предсказывает детектор; "
             "разброс поперёк диагонали — шум и ошибка модели, систематический изгиб — "
             "нелинейность или насыщение камеры.",
-            f"даже у худшего детектора r = {d.min_r[w]:.3f} (порог {d.gate_r:.2f}), у "
+            f"у худшего детектора r = {d.min_r[w]:.3f} (порог {d.gate_r:.2f}), у "
             f"лучшего — {d.min_r[b]:.3f}.",
         ),
     )

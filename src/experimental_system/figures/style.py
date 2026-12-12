@@ -98,10 +98,13 @@ def save(fig: Figure, path: Path, title: str) -> Path:
     The PNG metadata carries no matplotlib version or date, so the same data gives the
     same file.
     """
-    fig.suptitle(title, x=0.01, ha="left", fontsize=11, fontweight="semibold", color=INK)
+    fig.suptitle(title, x=0.01, ha="left", fontsize=11, fontweight="bold", color=INK)
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, format="png", metadata={"Software": None})
     return path
+
+
+_LABEL_BOX = {"facecolor": SURFACE, "edgecolor": "none", "pad": 1.0, "alpha": 0.85}
 
 
 def reference_line(ax: Axes, value: float, label: str, *, horizontal: bool = True) -> None:
@@ -119,6 +122,7 @@ def reference_line(ax: Axes, value: float, label: str, *, horizontal: bool = Tru
             va="bottom",
             fontsize=8,
             color=INK_2,
+            bbox=_LABEL_BOX,
         )
     else:
         ax.axvline(value, color=INK_2, linewidth=1.0, linestyle=dash, zorder=1.5)
@@ -132,6 +136,7 @@ def reference_line(ax: Axes, value: float, label: str, *, horizontal: bool = Tru
             va="top",
             fontsize=8,
             color=INK_2,
+            bbox=_LABEL_BOX,
         )
 
 
