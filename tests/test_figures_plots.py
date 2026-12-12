@@ -206,3 +206,15 @@ def test_registration_figures(tmp_path: Path) -> None:
     text = captions.registration(sim)
     assert "одна мода" in text.caption
     assert_png(plots.registration(sim, text.title, tmp_path / "sim.png"))
+
+
+def test_tm_scatter_axes_share_limits_and_ticks(drawn: list[Figure], tmp_path: Path) -> None:
+    tm = _square_tm(trusted=True)
+    skewed = {k: v * 1.7 + 30 for k, v in tm.observed.items()}  # prediction range != measured
+    tm = dataclasses.replace(tm, predicted=skewed)
+    plots.tm_scatter(tm, captions.tm_scatter(tm).title, tmp_path / "scatter.png")
+    [fig] = drawn
+    for ax in fig.axes:
+        assert ax.get_xlim() == ax.get_ylim()
+        assert list(ax.get_xticks()) == list(ax.get_yticks())
+        assert ax.get_aspect() == 1.0

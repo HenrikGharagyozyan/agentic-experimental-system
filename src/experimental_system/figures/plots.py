@@ -204,9 +204,15 @@ def tm_scatter(d: TmData, title: str, path: Path) -> Path:
                 linestyle=(0, (5, 3)),
                 zorder=1.5,
             )
-            ax.set_xlim(lo - pad, hi + pad)
-            ax.set_ylim(lo - pad, hi + pad)
-            ax.set_aspect("equal")
+            # one range and one set of ticks on both axes: y = x is the true diagonal
+            limits = (lo - pad, hi + pad)
+            locator = MaxNLocator(nbins=6, steps=[1, 2, 2.5, 5, 10])
+            ticks = [t for t in locator.tick_values(*limits) if limits[0] <= t <= limits[1]]
+            ax.set_xlim(limits)
+            ax.set_ylim(limits)
+            ax.set_xticks(ticks)
+            ax.set_yticks(ticks)
+            ax.set_aspect("equal", adjustable="box")
             ax.set_title(f"Detector {j} ({role}), r = {d.min_r[j]:.3f}", loc="left")
             ax.set_xlabel(f"Measured intensity ({d.unit})")
             ax.set_ylabel(f"Predicted intensity ({d.unit})")
