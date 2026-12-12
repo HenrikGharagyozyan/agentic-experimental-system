@@ -98,7 +98,7 @@ def run_analyst(llm: LLMClient, registry: DeviceRegistry, inp: AnalystInput) -> 
     }
     if inp.history:
         payload["history"] = inp.history
-    available = set(inp.metrics.values)
+    available = set(inp.metrics.values) | {k for pt in inp.metrics.points for k in pt.values}
 
     def check(report: AnalysisReport) -> list[str]:
         problems = [

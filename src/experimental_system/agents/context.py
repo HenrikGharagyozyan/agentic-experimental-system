@@ -40,6 +40,11 @@ def metrics_summary(metrics: Metrics) -> dict[str, Any]:
             for c in metrics.criteria
         ],
         "all_criteria_met": metrics.all_criteria_met,
+        **(
+            {"points": [{"label": pt.label, **pt.values} for pt in metrics.points]}
+            if metrics.points
+            else {}
+        ),
     }
 
 

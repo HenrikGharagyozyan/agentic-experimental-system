@@ -27,6 +27,7 @@ from experimental_system.schemas import (
     DeviceCommand,
     KnowledgeCard,
     Metrics,
+    PointMetrics,
     SuccessCriterion,
     TaskRequest,
 )
@@ -304,6 +305,27 @@ def test_analyst_unknown_referenced_metric_is_retried() -> None:
         "objective"
     ]
     assert "accuracy" in llm.calls[1][-1].content
+
+
+def test_analyst_sees_series_points_and_may_reference_them() -> None:
+    metrics = _metrics(True).model_copy(
+        update={
+            "points": [
+                PointMetrics(label="up 2 Vpp", values={"voltage": 2.0, "locality_d": 0.3}),
+                PointMetrics(label="down 2 Vpp", values={"voltage": 2.0, "locality_d": 0.2}),
+            ]
+        }
+    )
+    inp = AnalystInput(
+        specification=make_spec(), plan=make_plan(), execution=make_execution(), metrics=metrics
+    )
+    llm = FakeLLM(
+        "analyst",
+        [{"decision": "DONE", "rationale": "x", "referenced_metrics": ["objective", "locality_d"]}],
+    )
+    assert run_analyst(llm, REGISTRY, inp).report.referenced_metrics[1] == "locality_d"
+    user = llm.calls[0][1].content
+    assert '"points"' in user and "down 2 Vpp" in user
 
 
 BATCH_FLIP_RUN = DeviceCommand.model_validate(
