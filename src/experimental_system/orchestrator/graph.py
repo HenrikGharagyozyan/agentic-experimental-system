@@ -37,7 +37,7 @@ from experimental_system.devices.validator import SafetyValidator, all_accepted
 from experimental_system.knowledge.cards import KnowledgePack
 from experimental_system.llm.base import LLMClient
 from experimental_system.llm.tracking import CallBudget
-from experimental_system.orchestrator.report import render_report
+from experimental_system.orchestrator.report import write_final_report
 from experimental_system.schemas.analysis import Decision
 from experimental_system.schemas.devices import DeviceCommand
 from experimental_system.schemas.experiment_types import ExperimentTypeCatalog
@@ -66,6 +66,7 @@ class OrchestratorDeps:
     store: RunStore
     budget: CallBudget
     approver: Approver | None = None  # set => pause before every execute()
+    report_figures: bool = True  # draw figures for the final report
 
 
 Node = Callable[[ExperimentState], ExperimentState]
@@ -311,8 +312,7 @@ class Orchestrator:
         return state.model_copy(update={"iteration": state.iteration + 1})
 
     def _finalize(self, state: ExperimentState) -> ExperimentState:
-        calls = self.deps.store.read_jsonl("llm_calls.jsonl")
-        self.deps.store.write_text("final_report.md", render_report(state, calls))
+        write_final_report(state, self.deps.store, figures=self.deps.report_figures)
         return state
 
     # --- helpers ---------------------------------------------------------------------------

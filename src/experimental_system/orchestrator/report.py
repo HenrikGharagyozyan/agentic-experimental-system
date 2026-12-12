@@ -1,9 +1,17 @@
-"""Final report (Markdown, in Russian), rendered deterministically from the state."""
+"""Final report (Markdown, in Russian), rendered deterministically from the state.
 
-from collections.abc import Mapping, Sequence
+``render_report`` is pure (state + LLM log + figures -> text); ``write_final_report``
+draws the figures from the stored run and writes ``final_report.md``.
+"""
+
+import itertools
+from collections.abc import Iterator, Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
+from experimental_system.figures.build import FigureRef, FigureSet, build_figures
 from experimental_system.schemas.state import ExperimentState, ExperimentStatus, IterationRecord
+from experimental_system.storage.run_store import RunStore
 
 LLMCall = Mapping[str, Any]  # one line of llm_calls.jsonl
 
@@ -24,7 +32,24 @@ def _fmt(value: float | None) -> str:
     return f"{value:.4g}"
 
 
-def _iteration(record: IterationRecord) -> list[str]:
+def _figure_lines(figures: Sequence[FigureRef], numbers: Iterator[int]) -> list[str]:
+    """Each figure as an image, then "Рисунок N." with its Russian caption."""
+    lines: list[str] = []
+    for fig in figures:
+        lines += [
+            f"![{fig.title}]({fig.path})",
+            "",
+            f"*Рисунок {next(numbers)}.* {fig.caption}",
+            "",
+        ]
+    return lines
+
+
+def _iteration(
+    record: IterationRecord,
+    figures: Sequence[FigureRef] = (),
+    numbers: Iterator[int] | None = None,
+) -> list[str]:
     lines = [f"### Итерация {record.iteration}", ""]
     if record.plan is not None:
         lines += [f"**План.** {record.plan.rationale}", ""]
@@ -70,6 +95,8 @@ def _iteration(record: IterationRecord) -> list[str]:
             crit = f"`{c.criterion.metric}` {c.criterion.op} {_fmt(c.criterion.target)}"
             lines.append(f"| {crit} | {_fmt(c.observed)} | {'да' if c.passed else 'нет'} |")
         lines.append("")
+    if figures:
+        lines += _figure_lines(figures, numbers or itertools.count(1))
     if record.analysis is not None:
         a = record.analysis
         lines += [f"**Решение Analyst: {a.decision.value}.** {a.rationale}", ""]
@@ -103,7 +130,13 @@ def llm_call_lines(calls: Sequence[LLMCall]) -> list[str]:
     return lines
 
 
-def render_report(state: ExperimentState, llm_calls: Sequence[LLMCall] = ()) -> str:
+def render_report(
+    state: ExperimentState,
+    llm_calls: Sequence[LLMCall] = (),
+    figures: FigureSet | None = None,
+) -> str:
+    figures = figures or FigureSet()
+    numbers = itertools.count(1)  # figures are numbered in report order
     lines = [
         f"# Отчёт об эксперименте `{state.experiment_id}`",
         "",
@@ -140,7 +173,7 @@ def render_report(state: ExperimentState, llm_calls: Sequence[LLMCall] = ()) -> 
         lines.append("")
     lines += ["## Что делалось по итерациям", ""]
     for record in state.history:
-        lines += _iteration(record)
+        lines += _iteration(record, figures.for_iteration(record.iteration), numbers)
     if state.history and any(r.metrics for r in state.history):
         names = sorted({k for r in state.history if r.metrics for k in r.metrics.values})
         lines += [
@@ -153,6 +186,7 @@ def render_report(state: ExperimentState, llm_calls: Sequence[LLMCall] = ()) -> 
             row = [_fmt(r.metrics.values.get(name)) if r.metrics else "—" for r in state.history]
             lines.append(f"| `{name}` | " + " | ".join(row) + " |")
         lines.append("")
+        lines += _figure_lines(figures.for_iteration(None), numbers)
     if llm_calls:
         lines += ["## Вызовы LLM", "", *llm_call_lines(llm_calls), ""]
     lines += ["## Итог", "", _STATUS_RU[state.status] + "."]
@@ -160,6 +194,8 @@ def render_report(state: ExperimentState, llm_calls: Sequence[LLMCall] = ()) -> 
         lines.append(f"- {err}")
     for note in state.notes:
         lines.append(f"- примечание: {note}")
+    for err in figures.errors:
+        lines.append(f"- рисунок не построен: {err}")
     lines.append("")
     cited = {c.card_id: c.note for r in state.history for c in r.specification.citations}
     if spec is not None:
@@ -179,3 +215,11 @@ def render_report(state: ExperimentState, llm_calls: Sequence[LLMCall] = ()) -> 
             "",
         ]
     return "\n".join(lines)
+
+
+def write_final_report(state: ExperimentState, store: RunStore, *, figures: bool = True) -> Path:
+    """Draw the figures from the stored run (unless ``figures`` is False), then write
+    ``final_report.md``."""
+    drawn = build_figures(state, store.load_array, store.dir) if figures else None
+    calls = store.read_jsonl("llm_calls.jsonl")
+    return store.write_text("final_report.md", render_report(state, calls, drawn))

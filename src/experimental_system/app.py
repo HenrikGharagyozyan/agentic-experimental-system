@@ -93,6 +93,7 @@ def run_task(
             store=store,
             budget=budget,
             approver=approver,
+            report_figures=settings.report_figures,
         )
     )
     state = orchestrator.run(task, max_iterations=iterations, experiment_id=experiment_id)
