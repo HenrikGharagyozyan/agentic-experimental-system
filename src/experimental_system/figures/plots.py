@@ -17,6 +17,7 @@ from matplotlib.ticker import MaxNLocator
 from experimental_system.figures import style
 from experimental_system.figures.data import (
     BLIND_SETS,
+    CriteriaData,
     IsingData,
     SeriesData,
     SignalData,
@@ -579,4 +580,92 @@ def signal(d: SignalData, title: str, path: Path) -> Path:
             ax.grid(axis="y", visible=False)
         axes[0].set_yticks(y, labels)
         axes[0].set_ylim(len(labels) - 0.5, -0.5)  # execution order top to bottom
+        return style.save(fig, path, title)
+
+
+# --- criteria across iterations --------------------------------------------------------------
+
+
+def criteria(d: CriteriaData, title: str, path: Path) -> Path:
+    """One small panel per success criterion: value per iteration, dashed target,
+    green circle = met, red cross = not met (shape and colour, never colour alone)."""
+    n = len(d.series)
+    cols = min(n, 3)
+    rows = -(-n // cols)
+    x = np.arange(len(d.iterations))
+    with style.styled():
+        fig = style.new_figure(width=max(3.4 * cols, 4.8), height=0.4 + 2.6 * rows)
+        axes = fig.subplots(rows, cols, squeeze=False).ravel()
+        for ax, s in zip(axes, d.series, strict=False):
+            c = s.criterion
+            pts = [
+                (i, v, p)
+                for i, (v, p) in enumerate(zip(s.observed, s.passed, strict=True))
+                if v is not None
+            ]
+            if len(pts) > 1:
+                ax.plot(
+                    [i for i, _, _ in pts],
+                    [v for _, v, _ in pts],
+                    color=style.SERIES[0],
+                    linewidth=1.5,
+                    zorder=2,
+                )
+            for i, v, passed in pts:
+                if passed:
+                    ax.scatter(
+                        [i],
+                        [v],
+                        s=64,
+                        color=style.GOOD,
+                        edgecolor=style.SURFACE,
+                        linewidth=1.5,
+                        zorder=3,
+                    )
+                else:
+                    ax.scatter(
+                        [i],
+                        [v],
+                        s=64,
+                        marker="X",
+                        color=style.BAD,
+                        edgecolor=style.SURFACE,
+                        linewidth=1.0,
+                        zorder=3,
+                    )
+            style.reference_line(ax, c.target, f"target {c.op} {c.target:g}")
+            values = [v for _, v, _ in pts] + [c.target]
+            low, high = min(values), max(values)
+            pad = 0.15 * (high - low or abs(high) or 1.0)
+            ax.set_ylim(low - pad, high + 2 * pad)
+            ax.set_xticks(x, [f"it {it}" for it in d.iterations])
+            ax.set_xlim(-0.5, len(x) - 0.5)
+            ax.set_title(c.metric, loc="left", fontsize=9, color=style.INK)
+            ax.set_xlabel("Iteration")
+        for ax in axes[n:]:
+            ax.set_visible(False)
+        fig.legend(
+            handles=[
+                Line2D(
+                    [],
+                    [],
+                    marker="o",
+                    linestyle="none",
+                    markersize=7,
+                    color=style.GOOD,
+                    label="criterion met",
+                ),
+                Line2D(
+                    [],
+                    [],
+                    marker="X",
+                    linestyle="none",
+                    markersize=7,
+                    color=style.BAD,
+                    label="not met",
+                ),
+            ],
+            loc="outside lower center",
+            ncols=2,
+        )
         return style.save(fig, path, title)

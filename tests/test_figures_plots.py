@@ -7,7 +7,15 @@ import numpy as np
 import pytest
 
 from experimental_system.figures import captions, plots
-from experimental_system.figures.data import IterationData, SeriesData, TmData, iteration_data
+from experimental_system.figures.data import (
+    CriteriaData,
+    CriterionSeries,
+    IterationData,
+    SeriesData,
+    TmData,
+    criteria_data,
+    iteration_data,
+)
 from experimental_system.schemas.task import SuccessCriterion
 from scenario_runs import ScenarioRunner
 
@@ -145,3 +153,26 @@ def test_signal_figure_with_thresholds(scenario_run: ScenarioRunner, tmp_path: P
     text = captions.signal(with_thr)
     assert "`snr` >= 10" in text.caption
     assert_png(plots.signal(with_thr, text.title, tmp_path / "signal.png"))
+
+
+# --- criteria across iterations --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", ["lc_cell_qualification_dwell", "runner_out_of_range"])
+def test_criteria_figure(scenario_run: ScenarioRunner, tmp_path: Path, name: str) -> None:
+    data = criteria_data(scenario_run(name).state)
+    assert data is not None
+    assert_png(plots.criteria(data, captions.criteria(data).title, tmp_path / "c.png"))
+
+
+def test_criteria_figure_wraps_and_skips_missing(tmp_path: Path) -> None:
+    series = tuple(
+        CriterionSeries(
+            SuccessCriterion(metric=f"metric_{k}", op="<=", target=0.5),
+            (0.9, None, 0.4),
+            (False, None, True),
+        )
+        for k in range(4)
+    )
+    data = CriteriaData((0, 1, 2), series)
+    assert_png(plots.criteria(data, captions.criteria(data).title, tmp_path / "c.png"))
