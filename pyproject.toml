@@ -5,6 +5,7 @@ description = "Multi-agent system for autonomous scientific experiments."
 requires-python = ">=3.12"
 dependencies = [
     "langgraph>=1.2.24",
+    "matplotlib>=3.11.2",
     "numpy>=2.5.5",
     "openai>=3.60.0",
     "pydantic>=2.7",
