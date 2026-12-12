@@ -68,7 +68,8 @@ uv run expsys knowledge --full   # весь системный промпт Scie
 материалы (`docs/lab/*.md`, `data/lab/`, `lab_reference/`) лежат только локально и в git
 не попадают. Их код управляет реальным железом: его только читают, никогда не запускают
 и не импортируют. Наши заметки о лаборатории:
-[docs/lab/OPEN_QUESTIONS.md](docs/lab/OPEN_QUESTIONS.md) (вопросы руководителю) и
+[docs/lab/OPEN_QUESTIONS.md](docs/lab/OPEN_QUESTIONS.md) (вопросы руководителю),
+[docs/lab/LAB_ANSWERS.md](docs/lab/LAB_ANSWERS.md) (его ответы и что мы с ними делаем) и
 [docs/lab/TM_PROTOCOL_NOTES.md](docs/lab/TM_PROTOCOL_NOTES.md) (алгоритм восстановления TM).
 
 Алгоритм TM лаборатории повторён в `scientific_core/tm_protocol.py` (в калибровке —
@@ -90,7 +91,8 @@ uv run python scripts/calibrate_lcc_twin.py --write   # записать configs
 ```
 
 Время в симуляции виртуальное: выдержки (`dwell`) и кадры двигают часы backend, никто не
-спит. Пути к конфигам относительны текущей папки — запускайте из корня репозитория.
+спит. Выдержка по умолчанию — 120 с; сброс ячейки по правилу лаборатории — процедура
+`procedures.reset_cell` (OFF 120 с → напряжение → 120 с). Пути к конфигам относительны текущей папки — запускайте из корня репозитория.
 
 Тесты, читающие `data/lab`, пропускаются, если папки нет (у других разработчиков и в CI).
 
@@ -99,11 +101,14 @@ uv run python scripts/calibrate_lcc_twin.py --write   # записать configs
 Scientist выбирает `task_type` из каталога
 [configs/experiment_types.yaml](configs/experiment_types.yaml). Это данные, а не код:
 новый тип добавляется правкой YAML. У каждого типа есть цель, входы, выходы, критерии
-(только метрики `scientific_core`), правило приёмки лаборатории и статус: `implemented`,
-`simulation_only` или `planned`. Тип вне каталога допустим, если Scientist задал о нём
-open question. Из лабораторных типов работают (симуляция) `tm_single_point`
-(`joint_gate ≥ 1`) и на двойнике LCC `lc_cell_qualification`, `tm_voltage_sweep`,
-`voltage_history_stability`; остальные пока `planned`.
+(только метрики `scientific_core`), правило приёмки лаборатории, статус (`implemented`,
+`simulation_only`, `planned`, `out_of_scope`) и приоритет (`main` / `low`). Тип вне
+каталога допустим, если Scientist задал о нём open question; тип `out_of_scope`
+(лаборатория решила его не делать) Scientist не выбирает. Основной цикл лаборатории:
+захват → TM → Изинг. Из лабораторных типов работают (симуляция) `tm_single_point`
+(`joint_gate ≥ 1`) и на двойнике LCC `tm_voltage_sweep`, а также `lc_cell_qualification`
+и `voltage_history_stability` (`priority: low`, вне основного цикла). Проверка захвата —
+`planned`; RC и «масштаб и другие задачи» — `out_of_scope`.
 
 ### С настоящей LLM (OpenRouter)
 
