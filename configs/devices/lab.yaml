@@ -1,0 +1,98 @@
+# Device Registry for the REAL lab setup (lab executor, docs/lab/).
+#
+# UNVERIFIED DRAFT. It contains only what the lab head confirmed in docs/lab/LAB_ANSWERS.md
+# (answers of 12 Dec 2026); every fact carries its source. Everything else (generator
+# frequency and waveform, camera settings, SLM geometry, laser power control) is left out
+# until the lab answers docs/lab/OPEN_QUESTIONS.md, section "Lab executor": an operation
+# that is not listed here is rejected by the Safety Validator and by the lab executor.
+#
+# verified_by stays empty until a person checks this file on the bench; while it is empty
+# the lab executor refuses to run real devices (fakes and --dry-run only).
+#
+# read_only: true marks a query that changes no device setting. Lab rule
+# (LAB_ANSWERS.md §2): reading device state needs no confirmation; every run that changes
+# device state needs the operator's "yes". Default false = changes state.
+
+name: lab
+simulation_only: false
+notice: "unverified draft - real devices disabled until verified_by is set"
+verified_by: null
+
+devices:
+  - device_id: lab_laser
+    kind: laser
+    description: >-
+      532 nm CW laser (Viper V-5 on COM1, docs/lab/hardware_audit.md §2; identity
+      unconfirmed). Read-only in this draft: our system does not set power or switch
+      emission yet (open question). The lab's power range 1.0-2.5 W, never below or above
+      (LAB_ANSWERS.md §3), goes to a set_power operation here once the lab answers. On an
+      error or Ctrl+C the executor does not touch the laser: it has its own shutdown.
+    operations:
+      - name: read_status
+        description: "Query emission, shutter and controller power telemetry; changes nothing."
+        read_only: true
+        parameters: []
+
+  - device_id: lab_slm
+    kind: slm
+    description: >-
+      Phase-only SLM (Meadowlark, Blink SDK; hardware_audit.md §2). One SDK session per
+      executor process, no needless re-initialisation, no parallel access; an SDK failure
+      is recovered only by rebooting the PC (LAB_ANSWERS.md §2). The LUT is the
+      manufacturer's hardware setting and is never changed (LAB_ANSWERS.md §6). Geometry
+      is not stated here: the executor checks every mask against what the SLM reports.
+    operations:
+      - name: show_mask
+        description: >-
+          Display one phase mask. The mask is a uint8 array file attached to the plan step,
+          not a parameter.
+        parameters: []
+
+  - device_id: lab_camera
+    kind: camera
+    description: >-
+      Mono camera (Alkeria Celera, alkusb3; hardware_audit.md §2). Exposure, ROI and
+      trigger are not set by our system yet (open question): the operator configures the
+      camera, we only capture.
+    operations:
+      - name: read_status
+        description: "Query identity, ROI, acquisition state and frame counter; changes nothing."
+        read_only: true
+        parameters: []
+      - name: capture
+        description: >-
+          Capture one frame with the current SLM mask. Changes no camera setting, but it is
+          part of a run on the bench, so it is not marked read-only and needs the operator's
+          confirmation.
+        parameters: []
+
+  - device_id: lab_generator
+    kind: generator
+    description: >-
+      Function generator driving the liquid-crystal cell (RIGOL DG812, CH1;
+      hardware_audit.md §2, model to be verified on the instrument). Working range
+      0-12 Vpp; OFF means the CH1 output is switched off, not 0.1 Vpp and not a
+      disconnected cell (LAB_ANSWERS.md §4). Frequency (20 kHz so far), waveform, load and
+      amplifier gain are not confirmed (LAB_ANSWERS.md §4): our system does not set them.
+      Cell reset by the lab: OFF 2 min -> voltage -> wait 2 min (LAB_ANSWERS.md §4).
+      On an error or Ctrl+C the executor switches CH1 off.
+    operations:
+      - name: read_status
+        description: "Query identity, CH1 output state and amplitude; changes nothing."
+        read_only: true
+        parameters: []
+      - name: set_output
+        description: "Switch the CH1 output on or off, then wait dwell seconds."
+        parameters:
+          - {name: enabled, kind: bool}
+          # dwell is a software wait of our system, not a device fact; 1 h cap is our policy
+          - {name: dwell, kind: float, unit: s, minimum: 0.0, maximum: 3600.0, required: false, default: 0.0, description: "wait after switching (settling of the cell)"}
+      - name: set_voltage
+        description: >-
+          Set the CH1 amplitude, switch the output on and wait dwell seconds before anything
+          else is measured.
+        parameters:
+          # LAB_ANSWERS.md §4: working range 0-12 Vpp
+          - {name: amplitude, kind: float, unit: Vpp, minimum: 0.0, maximum: 12.0}
+          # LAB_ANSWERS.md §4: a 2 min wait is enough (default 120 s)
+          - {name: dwell, kind: float, unit: s, minimum: 0.0, maximum: 3600.0, required: false, default: 120.0, description: "wait after the change (the lab: 2 min is enough)"}
