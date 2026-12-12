@@ -1,0 +1,58 @@
+{
+  "format": "expsys.lab_plan",
+  "format_version": 1,
+  "run_id": "20261213-101500-ab12",
+  "batch_id": "it03-b001",
+  "created_at": "2026-12-13T10:15:00.000+04:00",
+  "registry_sha256": "49215bfc89649a35726aafad5f2d75240b655a5432d743b84de54dc832d796b2",
+  "detectors": {"centres": "detectors.npy", "half_window_px": 1.5},
+  "steps": [
+    {
+      "index": 0,
+      "step_id": "s1",
+      "device_id": "lab_generator",
+      "operation": "set_output",
+      "parameters": {
+        "enabled": {"value": false, "unit": null},
+        "dwell": {"value": 120.0, "unit": "s"}
+      },
+      "arrays": {}
+    },
+    {
+      "index": 1,
+      "step_id": "s1",
+      "device_id": "lab_generator",
+      "operation": "set_voltage",
+      "parameters": {
+        "amplitude": {"value": 3.0, "unit": "Vpp"},
+        "frequency": {"value": 7000.0, "unit": "Hz"},
+        "dwell": {"value": 120.0, "unit": "s"}
+      },
+      "arrays": {}
+    },
+    {
+      "index": 2,
+      "step_id": "s2",
+      "device_id": "lab_slm",
+      "operation": "show_mask",
+      "parameters": {},
+      "arrays": {"mask": "masks/0002.npy"}
+    },
+    {
+      "index": 3,
+      "step_id": "s2",
+      "device_id": "lab_camera",
+      "operation": "capture",
+      "parameters": {},
+      "arrays": {}
+    },
+    {
+      "index": 4,
+      "step_id": "s3",
+      "device_id": "lab_laser",
+      "operation": "read_status",
+      "parameters": {},
+      "arrays": {}
+    }
+  ]
+}
