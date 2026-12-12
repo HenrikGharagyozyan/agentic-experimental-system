@@ -143,11 +143,17 @@ uv run expsys run --scenario ising_ground_state --llm openrouter --model <дру
 ## Разработка
 
 ```bash
-uv run pytest                    # ~65 с (9 сценариев с рисунками)
+uv run pytest                    # параллельно (pytest-xdist, -n auto), ~45 с на 4 ядрах
+uv run pytest -n 0               # последовательно (~60 с): для отладки, pdb, print
 uv run ruff check . && uv run ruff format --check .
 uv run mypy                      # strict (src, tests, scripts)
 EXPSYS_RUN_LIVE=1 uv run pytest -m live   # реальный OpenRouter (нужен ключ, платно)
 ```
+
+Параллельный запуск задан в `addopts` (`-n auto --dist loadgroup`). Тесты, которым нужна
+фикстура `scenario_run`, `conftest.py` отправляет на один воркер, иначе каждый воркер
+прогонял бы сценарии заново. Ещё `conftest.py` делает OpenBLAS однопоточным: без этого
+многопоточный BLAS в нескольких воркерах перегружает ядра, и прогон зависает.
 
 ## Структура
 

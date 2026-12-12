@@ -1,9 +1,16 @@
 """Shared fixtures."""
 
 import os
-from pathlib import Path
 
-import pytest
+# Tests run in parallel (pytest-xdist, one worker per core). A multithreaded OpenBLAS in
+# every worker oversubscribes the cores and the spinning BLAS threads stall the run, so
+# each worker keeps BLAS single-threaded. Must be set before numpy is first imported.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+
+from pathlib import Path  # noqa: E402
+
+import pytest  # noqa: E402
 
 from experimental_system.app import knowledge_pack, run_task, scenario_task
 from experimental_system.config import Settings
@@ -39,9 +46,23 @@ def sim_registry() -> YamlDeviceRegistry:
     return YamlDeviceRegistry.from_file(SIM_REGISTRY_PATH)
 
 
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Send every test that uses ``scenario_run`` to one xdist worker (``--dist loadgroup``).
+
+    Each xdist worker is its own session with its own ``scenario_run`` cache; spread over
+    all workers, every scenario would be simulated once per worker.
+    """
+    for item in items:
+        if "scenario_run" in getattr(item, "fixturenames", ()):
+            item.add_marker(pytest.mark.xdist_group("scenario_runs"))
+
+
 @pytest.fixture(scope="session")
 def scenario_run(tmp_path_factory: pytest.TempPathFactory) -> ScenarioRunner:
     """Run a scenario with FakeLLM at most once per test session (lazy, cached).
+
+    Under pytest-xdist the cache is per worker; ``pytest_collection_modifyitems`` keeps
+    all its users on one worker so each scenario still runs once.
 
     Figure and report tests share these runs instead of re-running the simulation.
     """

@@ -21,6 +21,7 @@ expsys = "experimental_system.cli:app"
 dev = [
     "mypy>=2.4.1",
     "pytest>=8.0",
+    "pytest-xdist>=3.9.0",
     "ruff>=0.6",
     "types-pyyaml>=6.0.12.20261122",
 ]
@@ -52,7 +53,7 @@ warn_required_dynamic_aliases = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["-ra", "--strict-markers"]
+addopts = ["-ra", "--strict-markers", "-n", "auto", "--dist", "loadgroup"]
 markers = [
     "live: calls real external services (OpenRouter); needs keys and EXPSYS_RUN_LIVE=1",
 ]
