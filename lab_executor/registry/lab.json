@@ -1,0 +1,195 @@
+{
+  "format": "expsys.lab_registry",
+  "format_version": 1,
+  "registry": {
+    "devices": [
+      {
+        "description": "532 nm CW laser, Viper V-5 controller on COM1. Read-only in this draft: our system does not set power or switch emission or the shutter. The lab's power range 1.0-2.5 W, never below or above ([answers] §3), goes to a set_power operation once the lab decides. On an error or Ctrl+C the executor does not touch the laser: it has its own shutdown.",
+        "device_id": "lab_laser",
+        "driver": {
+          "baud_rate": 19200,
+          "data_bits": 8,
+          "line_ending": "\r\n",
+          "parity": "N",
+          "port": "COM1",
+          "prompt": ">",
+          "stop_bits": 1,
+          "timeout_s": 3.0
+        },
+        "kind": "laser",
+        "operations": [
+          {
+            "description": "Query shutter (?S), emission (?L) and the controller's power telemetry (?P, W); changes nothing. ?P is the controller's value, not the optical power at the SLM.",
+            "name": "read_status",
+            "parameters": [],
+            "read_only": true
+          }
+        ]
+      },
+      {
+        "description": "Phase-only SLM (Meadowlark, Blink SDK, PCIe board 1). One SDK session per executor process, opened once, closed once; no needless re-initialisation, no parallel access; an SDK failure is recovered only by rebooting the PC ([answers] §2). The LUT is the manufacturer's hardware setting: the executor loads only the one file below when the SDK opens, and checks its hash first; it is never a parameter and never changed ([answers] §6).",
+        "device_id": "lab_slm",
+        "driver": {
+          "bit_depth": 8,
+          "board": 1,
+          "flip": 0,
+          "height_px": 1152,
+          "lut_file": "C:/Program Files/Meadowlark Optics/Blink OverDrive Plus/LUT Files/slm5855_at532_PCIe.LUT",
+          "lut_sha256": "f03ff4abad869c387a8e0979b3cb8aba86ab0ee8069a4b5c65dd0f091ce91a3c",
+          "max_transient_frames": 20,
+          "nematic": true,
+          "open_timeout_s": 60.0,
+          "ram_write_enable": true,
+          "refresh": 0,
+          "sdk_dir": "C:/Program Files/Meadowlark Optics/Blink OverDrive Plus/SDK",
+          "settle_after_write_ms": 60,
+          "use_gpu": false,
+          "wait_for_trigger": 0,
+          "width_px": 1920,
+          "wrapper_dll": "Blink_C_wrapper.dll",
+          "write_complete_timeout_ms": 5000,
+          "write_timeout_ms": 5000
+        },
+        "kind": "slm",
+        "operations": [
+          {
+            "description": "Display one phase mask. The mask is a uint8 array file attached to the plan step, not a parameter.",
+            "name": "show_mask",
+            "parameters": [],
+            "read_only": false
+          }
+        ]
+      },
+      {
+        "description": "Mono camera (Alkeria Celera, alkusb3). Exposure, ROI, frame rate and gain are not set by our system: their limits are unknown ([audit] §2), the operator configures the camera and we only capture with a software trigger.",
+        "device_id": "lab_camera",
+        "driver": {
+          "capture_attempts": 3,
+          "frame_timeout_s": 1.2,
+          "serial_number": "A0805E3B",
+          "trigger": "software"
+        },
+        "kind": "camera",
+        "operations": [
+          {
+            "description": "Query serial number, ROI, acquisition state and frame counter; changes nothing.",
+            "name": "read_status",
+            "parameters": [],
+            "read_only": true
+          },
+          {
+            "description": "Capture one frame with the current SLM mask. Changes no camera setting, but it is part of a run on the bench, so it is not marked read-only and needs the operator's confirmation.",
+            "name": "capture",
+            "parameters": [],
+            "read_only": false
+          }
+        ]
+      },
+      {
+        "description": "Function generator driving the liquid-crystal cell (RIGOL DG812, CH1, sine). OFF means the CH1 output is switched off, not 0.1 Vpp and not a disconnected cell ([answers] §4); in the lab's code zero volts is CH1 OFF ([audit] §1.3), so 0 Vpp is set_output(enabled=false), not set_voltage. Amplifier, real load and the voltage at the cell are unknown ([audit] §1.3). Cell reset by the lab: OFF 2 min -> voltage -> wait 2 min ([answers] §4). On an error or Ctrl+C the executor switches CH1 and CH2 off and reads both back.",
+        "device_id": "lab_generator",
+        "driver": {
+          "amplitude_unit": "VPP",
+          "channel": 1,
+          "function": "SIN",
+          "load": "INF",
+          "model": "DG812",
+          "offset_v": 0.0,
+          "readback_tolerance_hz": 1.0,
+          "readback_tolerance_vpp": 0.002,
+          "serial_number": "DG8A265103083",
+          "visa_resource": "USB0::0x1AB1::0x0643::DG8A265103083::INSTR",
+          "visa_timeout_ms": 3000
+        },
+        "kind": "generator",
+        "operations": [
+          {
+            "description": "Query identity, amplitude, frequency, waveform, load and both output states; changes nothing.",
+            "name": "read_status",
+            "parameters": [],
+            "read_only": true
+          },
+          {
+            "description": "Switch the CH1 output on or off, then wait dwell seconds.",
+            "name": "set_output",
+            "parameters": [
+              {
+                "applies_to": {},
+                "choices": null,
+                "default": null,
+                "description": "",
+                "kind": "bool",
+                "maximum": null,
+                "minimum": null,
+                "name": "enabled",
+                "required": true,
+                "unit": null
+              },
+              {
+                "applies_to": {},
+                "choices": null,
+                "default": 0.0,
+                "description": "wait after switching (settling of the cell)",
+                "kind": "float",
+                "maximum": 3600.0,
+                "minimum": 0.0,
+                "name": "dwell",
+                "required": false,
+                "unit": "s"
+              }
+            ],
+            "read_only": false
+          },
+          {
+            "description": "Set the CH1 sine amplitude and frequency, switch the output on and wait dwell seconds before anything else is measured.",
+            "name": "set_voltage",
+            "parameters": [
+              {
+                "applies_to": {},
+                "choices": null,
+                "default": null,
+                "description": "",
+                "kind": "float",
+                "maximum": 12.0,
+                "minimum": 0.1,
+                "name": "amplitude",
+                "required": true,
+                "unit": "Vpp"
+              },
+              {
+                "applies_to": {},
+                "choices": null,
+                "default": 7000.0,
+                "description": "",
+                "kind": "float",
+                "maximum": 20000.0,
+                "minimum": 1000.0,
+                "name": "frequency",
+                "required": false,
+                "unit": "Hz"
+              },
+              {
+                "applies_to": {},
+                "choices": null,
+                "default": 120.0,
+                "description": "wait after the change (the lab: 2 min is enough)",
+                "kind": "float",
+                "maximum": 3600.0,
+                "minimum": 0.0,
+                "name": "dwell",
+                "required": false,
+                "unit": "s"
+              }
+            ],
+            "read_only": false
+          }
+        ]
+      }
+    ],
+    "name": "lab",
+    "notice": "unverified draft - real devices disabled until verified_by is set",
+    "simulation_only": false,
+    "verified_by": null
+  },
+  "source": "configs/devices/lab.yaml"
+}

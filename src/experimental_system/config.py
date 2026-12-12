@@ -53,6 +53,10 @@ class Settings(BaseSettings):
     registry_path: Path = Path("configs/devices/simulation.yaml")
     scenarios_dir: Path = Path("configs/scenarios")
 
+    # --- lab (real devices on the lab PC, lab executor) ------------------------------------
+    lab_registry_path: Path = Path("configs/devices/lab.yaml")
+    lab_executor_dir: Path = Path("lab_executor")  # holds registry/lab.json, the executor's limits
+
     # --- LLM provider (OpenRouter, OpenAI-compatible API) ---------------------------------
     openrouter_api_key: SecretStr | None = Field(
         default=None, validation_alias="OPENROUTER_API_KEY"

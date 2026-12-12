@@ -11,6 +11,13 @@ import typer
 from experimental_system.agents.scientist import scientist_system_prompt
 from experimental_system.app import knowledge_pack, run_task, scenario_task
 from experimental_system.config import ConfigError, Settings
+from experimental_system.devices import RegistryError, YamlDeviceRegistry
+from experimental_system.devices.lab_export import (
+    EXPORT_PATH,
+    export_sha256,
+    export_text,
+    write_export,
+)
 from experimental_system.experiment_types import ExperimentTypeError
 from experimental_system.knowledge.cards import KnowledgePackError
 from experimental_system.orchestrator.report import write_final_report
@@ -57,6 +64,30 @@ def knowledge(
         raise _fail(str(exc)) from exc
     # Same functions as the Scientist uses: byte-for-byte the text in its system prompt.
     typer.echo(scientist_system_prompt(pack) if full else pack.text, nl=False)
+
+
+@app.command("lab-registry")
+def lab_registry(
+    check: Annotated[
+        bool, typer.Option("--check", help="Only check that the exported file is current")
+    ] = False,
+) -> None:
+    """Export the lab registry (lab.yaml) to the JSON file the lab executor reads."""
+    settings = _settings()
+    try:
+        registry = YamlDeviceRegistry.from_file(settings.lab_registry_path)
+    except (RegistryError, ValueError) as exc:
+        raise _fail(str(exc)) from exc
+    text = export_text(registry, settings.lab_registry_path.as_posix())
+    target = settings.lab_executor_dir / EXPORT_PATH
+    digest = export_sha256(text)
+    if check:
+        current = target.read_text(encoding="utf-8") if target.is_file() else None
+        if current != text:
+            raise _fail(f"{target} устарел: выполните `uv run expsys lab-registry`")
+        typer.echo(f"{target} актуален (sha256 {digest})")
+        return
+    typer.echo(f"записан {write_export(text, settings.lab_executor_dir)} (sha256 {digest})")
 
 
 @app.command()
