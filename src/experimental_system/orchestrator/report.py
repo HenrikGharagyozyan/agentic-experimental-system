@@ -6,6 +6,7 @@ draws the figures from the stored run and writes ``final_report.md``.
 
 import itertools
 from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -217,9 +218,18 @@ def render_report(
     return "\n".join(lines)
 
 
-def write_final_report(state: ExperimentState, store: RunStore, *, figures: bool = True) -> Path:
+@dataclass(frozen=True)
+class WrittenReport:
+    path: Path  # final_report.md
+    figures: FigureSet | None  # None: figures were not drawn
+
+
+def write_final_report(
+    state: ExperimentState, store: RunStore, *, figures: bool = True
+) -> WrittenReport:
     """Draw the figures from the stored run (unless ``figures`` is False), then write
-    ``final_report.md``."""
+    ``final_report.md``. Reads only stored data: safe to call again for an old run."""
     drawn = build_figures(state, store.load_array, store.dir) if figures else None
     calls = store.read_jsonl("llm_calls.jsonl")
-    return store.write_text("final_report.md", render_report(state, calls, drawn))
+    path = store.write_text("final_report.md", render_report(state, calls, drawn))
+    return WrittenReport(path, drawn)

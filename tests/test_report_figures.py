@@ -94,6 +94,7 @@ def test_broken_figure_does_not_break_the_others(
 def test_report_without_figures(scenario_run: ScenarioRunner, tmp_path: Path) -> None:
     state = scenario_run("ising_ground_state").state
     store = RunStore(tmp_path, "no_figures")
-    path = write_final_report(state, store, figures=False)
-    assert "![" not in path.read_text(encoding="utf-8")
+    written = write_final_report(state, store, figures=False)
+    assert written.figures is None
+    assert "![" not in written.path.read_text(encoding="utf-8")
     assert not (store.dir / "figures").exists()
