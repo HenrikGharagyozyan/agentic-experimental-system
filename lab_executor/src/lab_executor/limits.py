@@ -77,11 +77,14 @@ class Registry:
         """The step's parameter values with registry defaults filled in (checked steps only)."""
         operation = self.operation(step)
         values: dict[str, Value] = {}
-        if operation is not None:
-            for spec in operation.parameters.values():
-                if spec.default is not None and spec.name not in step.parameters:
-                    values[spec.name] = spec.default
-        values.update({k: p.value for k, p in step.parameters.items()})
+        for spec in operation.parameters.values() if operation is not None else ():
+            given = step.parameters.get(spec.name)
+            if given is not None:
+                values[spec.name] = given.value
+            elif spec.default is not None:
+                values[spec.name] = spec.default
+        for name, param in step.parameters.items():  # unknown ones, for messages only
+            values.setdefault(name, param.value)
         return values
 
 
