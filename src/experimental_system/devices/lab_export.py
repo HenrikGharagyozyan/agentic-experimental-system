@@ -34,6 +34,23 @@ def export_sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+class LabExportStale(ValueError):
+    """The committed export differs from lab.yaml: the executor would check other limits."""
+
+
+def current_export_sha256(registry: YamlDeviceRegistry, source: str, executor_dir: Path) -> str:
+    """Hash for plans, after checking that the executor's copy matches lab.yaml exactly."""
+    text = export_text(registry, source)
+    target = executor_dir / EXPORT_PATH
+    current = target.read_text(encoding="utf-8").replace("\r\n", "\n") if target.is_file() else None
+    if current != text:
+        raise LabExportStale(
+            f"{target} is missing or differs from {source}: run `uv run expsys lab-registry`, "
+            "review and commit the change, and copy it to the lab PC"
+        )
+    return export_sha256(text)
+
+
 def write_export(text: str, executor_dir: Path) -> Path:
     path = executor_dir / EXPORT_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
