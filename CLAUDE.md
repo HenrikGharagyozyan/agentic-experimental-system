@@ -76,8 +76,9 @@ Flow: Scientist → Experiment → Runner → Analyst → (route back or finish)
 
 Non-LLM parts: **Device Registry** (YAML/JSON: devices, parameters, ranges, units),
 **Safety Validator** (rejects any command outside the registry in code), **Scientific
-Core** (all math), **Optimization Engine**, **Execution backends** (Simulation now,
-Hardware via MCP later, one common interface), **Knowledge Base** (scientific retrieval
+Core** (all math), **Optimization Engine**, **Execution backends** (Simulation now;
+Hardware through the lab executor as a subprocess + JSON, a network variant is possible
+later; one common interface), **Knowledge Base** (scientific retrieval
 for the Scientist), **Storage**, **LLM provider layer**.
 Agents exchange **Pydantic models**, never free text.
 
