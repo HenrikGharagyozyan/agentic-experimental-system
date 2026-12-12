@@ -89,6 +89,10 @@ class DeviceSpec(Contract):
     kind: Identifier  # free id ("slm", "camera", ...), not a closed enum
     description: str = ""
     operations: list[OperationSpec] = Field(min_length=1)
+    # How the lab executor reaches, identifies and drives the device: transport, expected
+    # serial number, fixed SDK/write settings, the LUT file. Human-verified facts (the YAML
+    # names the source of each); fixed, never command parameters, never shown to agents.
+    driver: dict[Identifier, ScalarValue] = Field(default_factory=dict)
     # TODO(later): settle_time, dependencies between devices.
 
     @model_validator(mode="after")
