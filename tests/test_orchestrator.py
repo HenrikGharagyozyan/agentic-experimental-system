@@ -167,7 +167,7 @@ def test_tm_single_point_lab_protocol(
     assert before["saturation_fraction"] == 0.0  # the flags are noise, not clipping
     assert after["joint_gate"] == 1.0 and second.metrics.all_criteria_met
     assert after["tm_correlation"] > 0.99  # simulation truth: T recovered up to row phase
-    assert 0.5 < after["tm_local_power"] < 1.0  # thin medium, generator off: mostly local
+    assert 0.5 < after["locality_d"] < 1.0  # thin medium, generator off: mostly local
 
 
 def test_two_foci_coupling(settings: Settings, kb: KnowledgePack, tmp_path: Path) -> None:

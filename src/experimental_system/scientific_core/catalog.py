@@ -104,10 +104,11 @@ METRICS: dict[str, MetricInfo] = {
         "calibrate_transmission_matrix (algorithm lab_multistart)",
         "higher",
     ),
-    "tm_local_power": MetricInfo(
-        "Lab TM protocol locality D: mean over modes of the share of a mode's coupling "
-        "power that comes from its own control pixel, in [0, 1]; 1 = purely local "
-        "(weak scattering), 1/N = fully mixed. Only when camera modes = control pixels.",
+    "locality_d": MetricInfo(
+        "Locality D of the fitted TM (the lab's TMDP): mean over modes of the share of a "
+        "mode's coupling power that comes from its own control pixel, in [1/N, 1]; 1 = purely "
+        "local (weak scattering), 1/N = fully mixed. Only when camera modes = control pixels; "
+        "meaningful only if the blind gates pass.",
         "calibrate_transmission_matrix (algorithm lab_multistart)",
         "-",
     ),

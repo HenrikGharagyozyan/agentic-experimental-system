@@ -87,7 +87,7 @@ def test_lab_protocol_metrics_on_an_exact_fit() -> None:
     assert values["blind_r90_fraction"] == 1.0
     assert values["correlation_gate"] == 1.0 and values["joint_gate"] == 1.0
     power = tm_protocol.coupling_power(arrays["coefficients"])
-    assert values["tm_local_power"] == pytest.approx(tm_protocol.local_power(power).mean())
+    assert values["locality_d"] == pytest.approx(tm_protocol.local_power(power).mean())
 
 
 def test_lab_protocol_metrics_take_the_worse_blind_set() -> None:
@@ -108,5 +108,5 @@ def test_lab_protocol_metrics_take_the_worse_blind_set() -> None:
 def test_local_power_needs_one_mode_per_control() -> None:
     result, arrays = _lab_calibration(n_controls=4, n_outputs=6)
     values = compute_values(result, arrays.__getitem__)
-    assert "tm_local_power" not in values
+    assert "locality_d" not in values
     assert values["joint_gate"] == 1.0

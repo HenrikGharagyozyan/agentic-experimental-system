@@ -144,7 +144,7 @@ def _lab_protocol_values(step: dict[str, Measurement], load: ArrayLoader) -> dic
     n_controls, n_outputs = coefficients.shape[0] - 1, coefficients.shape[1]
     if n_controls == n_outputs:  # output m faces control m only when the grids coincide
         power = tm_protocol.coupling_power(coefficients)
-        out["tm_local_power"] = float(tm_protocol.local_power(power).mean())
+        out["locality_d"] = float(tm_protocol.local_power(power).mean())
     return out
 
 
