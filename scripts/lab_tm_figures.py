@@ -52,7 +52,10 @@ def _point(folder: Path) -> tuple[TmData, list[dict[str, Any]], dict[str, float]
     tm = tm_data(
         codes, observed, coefficients, tp.SQUARE_COUNTS.slices(), unit="DN", reference_r=lab_r
     )
-    extra = {"max_power_delta": float(np.abs(tm.power - lab_power).max())}
+    extra = {
+        "max_power_delta": float(np.abs(tm.power - lab_power).max()),
+        "lab_dominant_share": float(lab_power.max(axis=1).mean()),
+    }
     return tm, quality, extra
 
 
@@ -83,6 +86,8 @@ def _comparison(tm: TmData, quality: list[dict[str, Any]], extra: dict[str, floa
     lab_d = float(lab["full"]["mean_local_power"])
     lines += [
         f"| D (диагональная доля мощности) | — | {tm.locality_d:.5f} | {lab_d:.5f} |",
+        "| доля мощности самой сильной клетки строки (среднее по строкам) | — | "
+        f"{tm.dominant_share:.5f} | {extra['lab_dominant_share']:.5f} |",
         "",
         f"Наибольшее расхождение r по детекторам: {delta_r:.1e}; "
         f"матрицы мощности: {extra['max_power_delta']:.1e}.",
@@ -109,7 +114,9 @@ def main() -> None:
         "(только чтение). Предсказание, r, флаги остатков и матрицу мощности считает наш "
         "`scientific_core.tm_protocol` по коэффициентам, кодам масок и измерениям "
         "лаборатории; рисунки строят те же функции, что и в отчётах прогонов. Крестики на "
-        "рисунках r — значения из `fit.npz` лаборатории.",
+        "рисунках r — значения из `fit.npz` лаборатории. Доля самой сильной клетки строки "
+        "в таблицах: 1/16 = 0.0625 при равномерной связи, 1 — вся мощность детектора из "
+        "одной зоны SLM; у лаборатории она посчитана по её матрице `power` из `fit.npz`.",
         "",
         "## Регистрация: окна детекторов на кадре 3 V",
         "",

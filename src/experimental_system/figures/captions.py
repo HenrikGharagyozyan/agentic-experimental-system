@@ -86,9 +86,18 @@ def tm_power(d: TmData) -> FigureText:
     if d.trusted is False:
         title = f"Locality D = {locality:.2f}, untrusted: the TM fails the correlation gate"
         conclusion += (
-            " Модель не прошла критерий корреляции на слепых выборках, поэтому D в этой "
-            "точке не доверяем."
+            " Модель не прошла критерий корреляции на слепых выборках, поэтому связи в этой "
+            "точке физически не интерпретируем и D не доверяем; карта нарисована в оттенках "
+            "серого. Средняя по строкам доля самой сильной клетки — "
+            f"{d.dominant_share:.3f} (минимум {float(d.row_max.min()):.3f}), и только у "
+            f"{d.dominant_on_diagonal} из {m} детекторов эта клетка на диагонали."
         )
+        on_diagonal = d.dominant_on_diagonal or 0
+        if float(d.row_max.min()) > 0.5 and 2 * on_diagonal < m:
+            conclusion += (
+                " Подгонка вырождается: у каждого детектора одна клетка несёт больше половины "
+                "мощности строки, а её столбец, как правило, не совпадает с номером детектора."
+            )
     return FigureText(
         title,
         _caption(

@@ -8,6 +8,7 @@ already in the data object.
 from pathlib import Path
 
 import numpy as np
+from matplotlib import patheffects
 from matplotlib.axes import Axes
 from matplotlib.colors import ListedColormap
 from matplotlib.lines import Line2D
@@ -40,14 +41,37 @@ def _index_ticks(ax: Axes, n: int, axis: str = "x") -> None:
 
 
 def tm_power(d: TmData, title: str, path: Path) -> Path:
-    """Heat map of the coupling power [detector, input]; own-input cells outlined."""
+    """Heat map of the coupling power [detector, input]; own-input cells outlined.
+
+    A TM that fails the correlation gate is drawn in greys under a "rejected" label: its
+    couplings are a fit artefact, not a physical map, and must not look like one.
+    """
     m, n = d.power.shape
+    rejected = d.trusted is False
     with style.styled():
         fig = style.new_figure(width=6.0, height=5.4)
         ax = fig.add_subplot()
         ax.grid(False)
         vmax = max(float(d.power.max()), 1.0 / n)
-        image = ax.imshow(d.power, cmap=style.SEQUENTIAL, vmin=0.0, vmax=vmax, aspect="equal")
+        cmap = style.REJECTED if rejected else style.SEQUENTIAL
+        image = ax.imshow(d.power, cmap=cmap, vmin=0.0, vmax=vmax, aspect="equal")
+        if rejected:
+            ax.text(
+                0.5,
+                0.5,
+                "TM rejected —\ncouplings not physically interpretable",
+                transform=ax.transAxes,
+                ha="center",
+                va="center",
+                rotation=45,  # a stamp across the anti-diagonal, clear of the outlines
+                fontsize=12,
+                fontweight="bold",
+                color=style.BAD,
+                # no fill, only a white halo around the letters: cells keep their true shade
+                path_effects=[patheffects.withStroke(linewidth=3, foreground=style.SURFACE)],
+                bbox={"facecolor": "none", "edgecolor": style.BAD, "linewidth": 1.2},
+                zorder=6,
+            )
         if d.local is not None:
             for j in range(m):
                 ax.add_patch(_cell_outline(j, j, color=style.INK_2))

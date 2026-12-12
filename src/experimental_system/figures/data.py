@@ -69,6 +69,23 @@ class TmData:
         return None if self.local is None else float(self.local.mean())
 
     @property
+    def row_max(self) -> FloatArray:
+        """(M,) power fraction of each detector's strongest cell (1 = all from one input)."""
+        return np.asarray(self.power.max(axis=1), dtype=np.float64)
+
+    @property
+    def dominant_share(self) -> float:
+        """Mean over detectors of the strongest cell's power fraction (1/N if uniform)."""
+        return float(self.row_max.mean())
+
+    @property
+    def dominant_on_diagonal(self) -> int | None:
+        """Detectors whose strongest cell is their own input (square grids only)."""
+        if self.local is None:
+            return None
+        return int((self.power.argmax(axis=1) == np.arange(self.n_detectors)).sum())
+
+    @property
     def min_r(self) -> FloatArray:
         """(M,) the worse of the two blind sets per detector (the lab judges both)."""
         return np.minimum(self.r["blind_full"], self.r["blind_half"])

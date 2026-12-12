@@ -10,6 +10,8 @@ Colours (light surface only; figures are PNG files for reports):
 - ``SERIES``: categorical identities in a fixed order (blind_full, blind_half, ...). The
   first three slots stay distinguishable for colour-vision deficiencies;
 - ``SEQUENTIAL``: one hue, light -> dark, for magnitudes (heat maps);
+- ``REJECTED``: greys, light -> dark, for a heat map whose values must not be read as
+  physics (a TM that failed its gate);
 - ``GOOD`` / ``BAD``: pass / fail status, always paired with a marker shape or a word;
 - ink and grid greys: text never wears a data colour.
 """
@@ -32,6 +34,7 @@ SEQUENTIAL = LinearSegmentedColormap.from_list(
     "expsys_blue",
     ["#ffffff", "#cce3fd", "#84b9f3", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"],
 )
+REJECTED = LinearSegmentedColormap.from_list("expsys_grey", ["#ffffff", "#9a9a9a", "#3a3a3a"])
 GOOD = "#0aac23"
 BAD = "#dc3c3d"
 INK = "#191919"  # titles, values

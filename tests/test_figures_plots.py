@@ -4,8 +4,10 @@ import dataclasses
 from pathlib import Path
 
 import numpy as np
+import pytest
+from matplotlib.figure import Figure
 
-from experimental_system.figures import captions, plots
+from experimental_system.figures import captions, plots, style
 from experimental_system.figures.data import (
     CriteriaData,
     CriterionSeries,
@@ -19,6 +21,20 @@ from experimental_system.schemas.task import SuccessCriterion
 from scenario_runs import ScenarioRunner
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+@pytest.fixture
+def drawn(monkeypatch: pytest.MonkeyPatch) -> list[Figure]:
+    """Figures passed to style.save, kept for inspection after the PNG is written."""
+    figures: list[Figure] = []
+    save = style.save
+
+    def keep(fig: Figure, path: Path, title: str) -> Path:
+        figures.append(fig)
+        return save(fig, path, title)
+
+    monkeypatch.setattr(style, "save", keep)
+    return figures
 
 
 def assert_png(path: Path) -> None:
@@ -54,6 +70,40 @@ def test_tm_figures_with_lab_reference_and_rectangular_tm(tmp_path: Path) -> Non
     assert_png(plots.tm_power(tm, captions.tm_power(tm).title, tmp_path / "power.png"))
     assert_png(plots.tm_blind_r(tm, captions.tm_blind_r(tm).title, tmp_path / "r.png"))
     assert_png(plots.tm_scatter(tm, captions.tm_scatter(tm).title, tmp_path / "scatter.png"))
+
+
+def _square_tm(trusted: bool) -> TmData:
+    rng = np.random.default_rng(2)
+    m, l_blind = 4, 12
+    power = rng.uniform(0, 1, (m, m))
+    power /= power.sum(axis=1, keepdims=True)
+    obs = rng.uniform(0, 100, (l_blind, m))
+    r = {"blind_full": np.full(m, 0.95), "blind_half": np.full(m, 0.95)}
+    return TmData(
+        power=power,
+        local=np.diag(power).copy(),
+        r=r,
+        flagged={k: np.zeros(m, bool) for k in r},
+        observed={k: obs for k in r},
+        predicted={k: obs for k in r},
+        unit="DN",
+        correlation_gate={k: trusted for k in r},
+    )
+
+
+def _texts(fig: Figure) -> list[str]:
+    return [t.get_text() for ax in fig.axes for t in ax.texts]
+
+
+def test_rejected_tm_power_is_grey_and_labelled(drawn: list[Figure], tmp_path: Path) -> None:
+    for trusted in (True, False):
+        tm = _square_tm(trusted)
+        assert_png(plots.tm_power(tm, captions.tm_power(tm).title, tmp_path / f"{trusted}.png"))
+    ok, rejected = drawn
+    assert ok.axes[0].images[0].get_cmap() is style.SEQUENTIAL
+    assert not any("rejected" in t for t in _texts(ok))
+    assert rejected.axes[0].images[0].get_cmap() is style.REJECTED
+    assert any(t.startswith("TM rejected") for t in _texts(rejected))
 
 
 # --- voltage series --------------------------------------------------------------------------

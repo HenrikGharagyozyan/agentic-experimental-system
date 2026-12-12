@@ -184,3 +184,30 @@ def test_tm_power_warns_when_untrusted(scenario_run: ScenarioRunner) -> None:
     _check(text)
     assert "untrusted" in text.title and "не доверяем" in text.caption
     assert "untrusted" not in captions.tm_power(tm).title
+
+
+def test_tm_power_explains_degenerate_fit() -> None:
+    m = 4
+    power = np.zeros((m, m))
+    power[np.arange(m), [2, 1, 3, 0]] = 0.97  # one dominant cell per row, one on the diagonal
+    power += 0.01
+    good = _lab_like(0.95, 0.95, reference=False)
+    tm = dataclasses.replace(
+        good,
+        power=power,
+        local=np.diag(power).copy(),
+        correlation_gate={"blind_full": False, "blind_half": False},
+    )
+    assert tm.row_max == pytest.approx(np.full(m, 0.98))
+    assert tm.dominant_share == pytest.approx(0.98)
+    assert tm.dominant_on_diagonal == 1
+    text = captions.tm_power(tm)
+    _check(text)
+    assert "доля самой сильной клетки — 0.980 (минимум 0.980)" in text.caption
+    assert "только у 1 из 4 детекторов" in text.caption
+    assert "Подгонка вырождается" in text.caption
+    # a uniform TM that fails the gate gets the numbers, not the "degenerate" verdict
+    uniform = dataclasses.replace(good, correlation_gate={"blind_full": False})
+    assert "Подгонка вырождается" not in captions.tm_power(uniform).caption
+    not_judged = dataclasses.replace(tm, correlation_gate={})  # trusted is None
+    assert "Подгонка вырождается" not in captions.tm_power(not_judged).caption
