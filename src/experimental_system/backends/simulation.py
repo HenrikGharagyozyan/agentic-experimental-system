@@ -38,9 +38,10 @@ import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
+import numpy.typing as npt
 import yaml
 from pydantic import Field
 
@@ -48,7 +49,7 @@ from experimental_system.devices.registry import DeviceRegistry, operation_defau
 from experimental_system.devices.validator import SafetyValidator
 from experimental_system.optimization import make_optimizer
 from experimental_system.schemas.common import Contract, ScalarValue, utc_now
-from experimental_system.schemas.devices import DeviceCommand
+from experimental_system.schemas.devices import CommandParam, DeviceCommand
 from experimental_system.schemas.execution import (
     DeviceStatus,
     ExecutionError,
@@ -172,6 +173,25 @@ class _Output:
     measurements: list[Measurement]
 
 
+@dataclass(frozen=True)
+class _LabTm:
+    """One TM acquired and fitted with the lab's protocol."""
+
+    codes: npt.NDArray[np.uint8]  # (L, N) acquisition order
+    phases: FloatArray  # (L, N)
+    frames: CountsArray  # (L * repeats, M)
+    observed: FloatArray  # (L, M) repeat-averaged counts
+    coefficients: ComplexArray  # (N + 1, M), lab axes, background in row N
+    counts: tp.SplitCounts
+    exposure: float
+
+    @property
+    def estimate(self) -> ComplexArray:
+        """Our axes: T is (M, N) without the background row."""
+        n = self.codes.shape[1]
+        return np.ascontiguousarray(self.coefficients[:n].T)
+
+
 class SimulationBackend:
     """Implements ``ExecutionBackend`` for the simulated optical setup."""
 
@@ -288,6 +308,9 @@ class SimulationBackend:
             ("procedures", "calibrate_transmission_matrix"): self._calibrate,
             ("procedures", "run_ising_optimization"): self._run_ising,
             ("procedures", "focus"): self._focus,
+            ("procedures", "qualify_cell"): self._qualify_cell,
+            ("procedures", "tm_voltage_sweep"): self._tm_voltage_sweep,
+            ("procedures", "voltage_history"): self._voltage_history,
         }
         handler = handlers.get((command.device_id, command.operation))
         if handler is None:
@@ -526,6 +549,41 @@ class SimulationBackend:
         """The lab's protocol (tm_protocol): coded masks, train/validation/two blind sets,
         multistart fit with a background column. Intensities stay in camera counts, the
         unit the lab fits (its flag floor of 3 counts depends on it)."""
+        tm = self._lab_tm(p, int(p["seed"]))
+        d = "procedures"
+        save = self._store.save_array
+        extra = [
+            self._m(
+                step,
+                d,
+                "tm_codes",
+                float(tm.codes.size),
+                data_ref=save(f"{step}_tm_codes", tm.codes),
+            ),
+            self._m(
+                step,
+                d,
+                "tm_observed",
+                float(tm.observed.size),
+                unit="counts",
+                data_ref=save(f"{step}_tm_observed", tm.observed),
+            ),
+            self._m(
+                step,
+                d,
+                "tm_coefficients",
+                float(tm.coefficients.size),
+                data_ref=save(f"{step}_tm_coefficients", tm.coefficients),
+            ),
+            *self._split_measurements(step, tm.counts, int(p["repeats_per_mask"])),
+            self._m(step, d, "calibration_iterations", float(tp.FIT_ITERATIONS * tp.N_STARTS)),
+        ]
+        return self._calibration_output(
+            step, p, tm.estimate, tm.phases, tm.frames, tm.exposure, extra
+        )
+
+    def _lab_tm(self, p: dict[str, ScalarValue], seed: int) -> "_LabTm":
+        """Acquire and fit one TM with the lab's protocol (shared by the procedures)."""
         n = self.grid_side**2
         n_blind = int(p["n_blind"])
         counts = tp.SplitCounts(
@@ -534,7 +592,6 @@ class SimulationBackend:
             blind_full=n_blind,
             blind_half=n_blind,
         )
-        seed = int(p["seed"])
         codes = tp.split_codes(np.random.default_rng(seed), n, counts)
         phases = codes.astype(np.float64) * (2 * np.pi / tp.PHASE_LEVELS)
         exposure = self._auto_exposure(phases[:16]) if bool(p["auto_exposure"]) else self.exposure
@@ -553,40 +610,18 @@ class SimulationBackend:
             observed[validation],
             seed=seed,
         )
+        return _LabTm(codes, phases, frames, observed, fit.coefficients, counts, exposure)
+
+    def _split_measurements(
+        self, step: str, counts: tp.SplitCounts, repeats: int
+    ) -> list[Measurement]:
         d = "procedures"
-        save = self._store.save_array
-        extra = [
-            self._m(
-                step,
-                d,
-                "tm_codes",
-                float(codes.size),
-                data_ref=save(f"{step}_tm_codes", codes),
-            ),
-            self._m(
-                step,
-                d,
-                "tm_observed",
-                float(observed.size),
-                unit="counts",
-                data_ref=save(f"{step}_tm_observed", observed),
-            ),
-            self._m(
-                step,
-                d,
-                "tm_coefficients",
-                float(fit.coefficients.size),
-                data_ref=save(f"{step}_tm_coefficients", fit.coefficients),
-            ),
+        return [
             self._m(step, d, "tm_train_masks", float(counts.train)),
             self._m(step, d, "tm_validation_masks", float(counts.validation)),
-            self._m(step, d, "tm_blind_masks", float(n_blind)),
+            self._m(step, d, "tm_blind_masks", float(counts.blind_full)),
             self._m(step, d, "tm_repeats_per_mask", float(repeats)),
-            self._m(step, d, "calibration_iterations", float(tp.FIT_ITERATIONS * tp.N_STARTS)),
         ]
-        # Our axes: T is (M, N); the lab's coefficients are (N + 1, M) with b in row N.
-        estimate = np.ascontiguousarray(fit.coefficients[:n].T)
-        return self._calibration_output(step, p, estimate, phases, frames, exposure, extra)
 
     def _calibration_output(
         self,
@@ -807,6 +842,240 @@ class SimulationBackend:
                 self._m(step, d, "n_frames", float(self.frames - start_frames)),
             ]
         )
+
+    # --- LC cell procedures (stability, voltage series) ---------------------------------------
+
+    def _move_generator(self, step: str, vpp: float, dwell: float) -> None:
+        """A procedure moves the generator: the command is validated like any other, so a
+        procedure can never drive the cell outside the registry's range."""
+        units = {
+            name: spec.unit if spec else None
+            for name in ("amplitude", "dwell")
+            for spec in [parameter_spec(self._registry, "sim_generator", "set_voltage", name)]
+        }
+        command = DeviceCommand(
+            step_id=step,
+            device_id="sim_generator",
+            operation="set_voltage",
+            parameters={
+                "amplitude": CommandParam(value=round(vpp, 3), unit=units["amplitude"]),
+                "dwell": CommandParam(value=dwell, unit=units["dwell"]),
+            },
+        )
+        check = self._validator.validate(command)
+        if not check.accepted:
+            reasons = "; ".join(v.message for v in check.violations)
+            raise ProcedureError(f"generator move rejected by safety validator: {reasons}")
+        if "sim_generator" in self._world.offline_devices:
+            raise ProcedureError("device 'sim_generator' is offline")
+        self._dispatch(command)
+
+    def _reference_mask(self, seed: int) -> FloatArray:
+        rng = np.random.default_rng([seed, 7])
+        mask = rng.uniform(0, 2 * np.pi, (1, self.grid_side**2))
+        return optics.quantize_phases(mask, self._world.phase_levels)
+
+    def _record(
+        self, mask: FloatArray, exposure: float, duration: float, interval: float
+    ) -> tuple[CountsArray, FloatArray]:
+        """Frames of one fixed mask every ``interval`` s for ``duration`` s (first at t = 0).
+        Returns frames (K, M) and their times (K,) since the start of the record."""
+        start = self.clock_s
+        frames, times = [], []
+        for k in range(int(duration / interval + 1e-9) + 1):
+            target = start + k * interval
+            if target > self.clock_s:
+                self.advance(target - self.clock_s)
+            times.append(self.clock_s - start)
+            frames.append(self._measure(mask, exposure)[0])
+        return np.stack(frames), np.asarray(times, dtype=np.float64)
+
+    def _qualify_cell(self, step: str, p: dict[str, ScalarValue]) -> _Output:
+        """Watch a fixed reference mask: is the speckle still moving (cell not settled)?"""
+        mask = self._reference_mask(int(p["seed"]))
+        exposure = self._auto_exposure(mask) if bool(p["auto_exposure"]) else self.exposure
+        start_frames = self.frames
+        frames, times = self._record(
+            mask, exposure, float(p["duration"]), float(p["frame_interval"])
+        )
+        self._require_signal(frames)
+        d = "procedures"
+        save = self._store.save_array
+        return _Output(
+            [
+                self._m(
+                    step,
+                    d,
+                    "stability_frames",
+                    float(frames.shape[0]),
+                    unit="counts",
+                    data_ref=save(f"{step}_stability_frames", frames),
+                ),
+                self._m(
+                    step,
+                    d,
+                    "stability_times",
+                    float(times.size),
+                    unit="s",
+                    data_ref=save(f"{step}_stability_times", times),
+                ),
+                self._m(step, d, "r_settled", float(p["r_settled"])),
+                self._m(step, d, "exposure_used", exposure, unit="ms"),
+                self._m(step, d, "saturation_fraction", optics.saturation_fraction(frames)),
+                self._m(step, d, "n_frames", float(self.frames - start_frames)),
+            ]
+        )
+
+    def _series_output(
+        self,
+        step: str,
+        p: dict[str, ScalarValue],
+        voltages: list[float],
+        approach: list[int],
+        outside: list[bool],
+        tms: list[_LabTm],
+    ) -> list[Measurement]:
+        """Stacked raw TM data of a voltage series; metrics come from scientific_core."""
+        d = "procedures"
+        save = self._store.save_array
+        stacks: dict[str, npt.NDArray[Any]] = {
+            "series_tm_codes": np.stack([t.codes for t in tms]),
+            "series_tm_observed": np.stack([t.observed for t in tms]),
+            "series_tm_coefficients": np.stack([t.coefficients for t in tms]),
+        }
+        out = [
+            self._m(step, d, name, float(array.size), data_ref=save(f"{step}_{name}", array))
+            for name, array in stacks.items()
+        ]
+        self._calibration = _Calibration(
+            tm=tms[-1].estimate, grid_side=self.grid_side, setting=self._medium_setting()
+        )
+        return [
+            *out,
+            *self._series_axes(step, voltages, approach, outside),
+            *self._split_measurements(step, tms[0].counts, int(p["repeats_per_mask"])),
+            self._m(
+                step,
+                d,
+                "saturation_fraction",
+                max(optics.saturation_fraction(t.frames) for t in tms),
+            ),
+        ]
+
+    def _series_axes(
+        self, step: str, voltages: list[float], approach: list[int], outside: list[bool]
+    ) -> list[Measurement]:
+        d = "procedures"
+        save = self._store.save_array
+        axes: dict[str, npt.NDArray[Any]] = {
+            "series_voltages": np.asarray(voltages, dtype=np.float64),
+            "series_approach": np.asarray(approach, dtype=np.int64),
+            "series_outside": np.asarray(outside, dtype=np.float64),
+        }
+        return [
+            self._m(
+                step,
+                d,
+                name,
+                float(array.size),
+                unit="Vpp" if name == "series_voltages" else None,
+                data_ref=save(f"{step}_{name}", array),
+            )
+            for name, array in axes.items()
+        ]
+
+    def _tm_voltage_sweep(self, step: str, p: dict[str, ScalarValue]) -> _Output:
+        """Lab TM at each voltage of a monotone series (up, down or up then down)."""
+        v_min, v_max = float(p["v_min"]), float(p["v_max"])
+        if v_min >= v_max:
+            raise ProcedureError(f"v_min ({v_min}) must be below v_max ({v_max})")
+        grid = [round(float(v), 3) for v in np.linspace(v_min, v_max, int(p["n_points"]))]
+        direction = str(p["direction"])
+        plan: list[tuple[float, int]] = []
+        if direction in ("up", "up_down"):
+            plan += [(v, 1) for v in grid]
+        if direction == "down":
+            plan += [(v, -1) for v in reversed(grid)]
+        if direction == "up_down":  # the top point is not repeated
+            plan += [(v, -1) for v in reversed(grid[:-1])]
+        start_frames, start_clock = self.frames, self.clock_s
+        voltages, approach, outside, tms = [], [], [], []
+        for i, (vpp, sign) in enumerate(plan):
+            dwell = float(p["first_dwell"]) if i == 0 else float(p["dwell"])
+            self._move_generator(step, vpp, dwell)
+            outside.append(self.outside_validated_range)
+            tms.append(self._lab_tm(p, int(p["seed"]) + i))
+            voltages.append(vpp)
+            approach.append(sign)
+        d = "procedures"
+        return _Output(
+            [
+                *self._series_output(step, p, voltages, approach, outside, tms),
+                self._m(step, d, "series_duration", self.clock_s - start_clock, unit="s"),
+                self._m(step, d, "n_frames", float(self.frames - start_frames)),
+            ]
+        )
+
+    def _voltage_history(self, step: str, p: dict[str, ScalarValue]) -> _Output:
+        """Reach one voltage from below and from above; watch a fixed mask on arrival
+        (that record is the dwell) and optionally take a lab TM after each approach."""
+        target, low, high = float(p["target"]), float(p["low"]), float(p["high"])
+        if not low < target < high:
+            raise ProcedureError(f"need low < target < high, got {low}, {target}, {high}")
+        mask = self._reference_mask(int(p["seed"]))
+        exposure: float | None = None
+        start_frames, start_clock = self.frames, self.clock_s
+        records, times, outside, tms = [], None, [], []
+        for i, prepare in enumerate((low, high)):
+            self._move_generator(step, prepare, float(p["prepare_dwell"]))
+            self._move_generator(step, target, 0.0)
+            if exposure is None:  # one exposure for both records: brightness stays comparable
+                auto = bool(p["auto_exposure"])
+                exposure = self._auto_exposure(mask) if auto else self.exposure
+            frames, times = self._record(
+                mask, exposure, float(p["duration"]), float(p["frame_interval"])
+            )
+            self._require_signal(frames)
+            records.append(frames)
+            outside.append(self.outside_validated_range)
+            if bool(p["measure_tm"]):
+                tms.append(self._lab_tm(p, int(p["seed"]) + i))
+        assert times is not None and exposure is not None
+        history = np.stack(records)
+        d = "procedures"
+        save = self._store.save_array
+        voltages, approach = [target, target], [1, -1]
+        out = [
+            self._m(
+                step,
+                d,
+                "history_frames",
+                float(history.shape[1]),
+                unit="counts",
+                data_ref=save(f"{step}_history_frames", history),
+            ),
+            self._m(
+                step,
+                d,
+                "stability_times",
+                float(times.size),
+                unit="s",
+                data_ref=save(f"{step}_stability_times", times),
+            ),
+            self._m(step, d, "r_settled", float(p["r_settled"])),
+            self._m(step, d, "settle_window", float(p["settle_window"]), unit="s"),
+            self._m(step, d, "exposure_used", exposure, unit="ms"),
+        ]
+        if tms:
+            out += self._series_output(step, p, voltages, approach, outside, tms)
+        else:
+            out += self._series_axes(step, voltages, approach, outside)
+            out.append(self._m(step, d, "saturation_fraction", optics.saturation_fraction(history)))
+        out += [
+            self._m(step, d, "series_duration", self.clock_s - start_clock, unit="s"),
+            self._m(step, d, "n_frames", float(self.frames - start_frames)),
+        ]
+        return _Output(out)
 
     # --- helpers -----------------------------------------------------------------------------
 

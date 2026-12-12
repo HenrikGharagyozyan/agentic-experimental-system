@@ -15,9 +15,16 @@ from experimental_system.backends.simulation import (
     load_lcc_params,
 )
 from experimental_system.devices import YamlDeviceRegistry
-from experimental_system.schemas import ExecutionStatus
+from experimental_system.schemas import (
+    CommandParam,
+    DeviceCommand,
+    ExecutionStatus,
+    Metrics,
+    RegistryDocument,
+    ScalarValue,
+)
 from experimental_system.scientific_core import lcc_twin as lt
-from experimental_system.scientific_core.evaluation import compute_values
+from experimental_system.scientific_core.evaluation import compute_metrics, compute_values
 from experimental_system.storage import RunStore
 from simhelpers import LASER_ON, cmd
 
@@ -158,3 +165,169 @@ def test_new_setpoint_makes_the_calibration_stale(
         for r in (fresh, stale)
     }
     assert flag == {"f1": 0.0, "f2": 1.0}
+
+
+# --- LC cell procedures --------------------------------------------------------------------
+
+SMALL_TM: dict[str, ScalarValue] = {  # a short lab protocol: seconds of virtual time/point
+    "train_ratio": 16.0,
+    "n_validation": 32,
+    "n_blind": 48,
+    "repeats_per_mask": 1,
+}
+
+
+def _small(command: DeviceCommand) -> DeviceCommand:
+    """The command with the short TM protocol (unitless parameters)."""
+    extra = {k: CommandParam(value=v) for k, v in SMALL_TM.items()}
+    return command.model_copy(update={"parameters": {**command.parameters, **extra}})
+
+
+def _run(backend: SimulationBackend, store: RunStore, *commands: DeviceCommand) -> Metrics:
+    result = backend.execute([*LASER_ON, *commands])
+    assert result.status is ExecutionStatus.SUCCESS, result.errors
+    return compute_metrics(result, store.load_array, [])
+
+
+def test_qualify_cell_tells_a_moving_cell(sim_registry: YamlDeviceRegistry, tmp_path: Path) -> None:
+    settled = {}
+    for dwell in (2.0, 600.0):
+        backend, store = _backend(sim_registry, tmp_path / str(dwell), camera_grid_side=8)
+        metrics = _run(
+            backend,
+            store,
+            cmd("sim_generator", "set_voltage", amplitude=(3.0, "Vpp"), dwell=(dwell, "s")),
+            cmd("procedures", "qualify_cell", duration=(60.0, "s")),
+        )
+        v = metrics.values
+        assert v["stability_r_previous"] > 0.95  # frame-to-frame the camera is fine
+        settled[dwell] = (v["settled"], v["stability_r"])
+        assert backend.clock_s == pytest.approx(dwell + 60.0, abs=2.0)  # + auto exposure
+    assert settled[2.0][0] == 0.0 and settled[600.0][0] == 1.0
+    assert settled[600.0][1] > settled[2.0][1] + 0.1
+
+
+def test_sweep_up_down_shows_hysteresis(sim_registry: YamlDeviceRegistry, tmp_path: Path) -> None:
+    backend, store = _backend(sim_registry, tmp_path, camera_grid_side=4)
+    sweep = _small(
+        cmd(
+            "procedures",
+            "tm_voltage_sweep",
+            v_min=(1.0, "Vpp"),
+            v_max=(12.0, "Vpp"),
+            n_points=5,
+            direction="up_down",
+        )
+    )
+    metrics = _run(backend, store, sweep)
+    labels = [p.label for p in metrics.points]
+    assert labels == [
+        "up 1 Vpp",
+        "up 3.75 Vpp",
+        "up 6.5 Vpp",
+        "up 9.25 Vpp",
+        "up 12 Vpp",
+        "down 9.25 Vpp",
+        "down 6.5 Vpp",
+        "down 3.75 Vpp",
+        "down 1 Vpp",
+    ]
+    outside = [p.values["outside_validated_range"] for p in metrics.points]
+    assert outside == [0, 0, 0, 0, 1, 0, 0, 0, 0]  # 12 > validated_max_vpp = 10
+    v = metrics.values
+    assert v["series_points"] == 9 and v["outside_validated_range"] == 1.0
+    assert v["series_trusted_points"] <= v["series_correlation_passed"] <= 9
+    assert v["series_joint_passed"] <= v["series_correlation_passed"]
+    assert v["hysteresis_gap"] > 0.05  # lab: ~0.38 up vs ~0.2 down at 3-6 Vpp
+    assert v["series_locality_d_span"] > 0.1
+    assert backend.generator_amplitude == 1.0  # the sweep ends at its last point
+
+
+def test_sweep_down_starts_at_the_top(sim_registry: YamlDeviceRegistry, tmp_path: Path) -> None:
+    backend, store = _backend(sim_registry, tmp_path, camera_grid_side=4)
+    sweep = _small(
+        cmd(
+            "procedures",
+            "tm_voltage_sweep",
+            v_min=(2.0, "Vpp"),
+            v_max=(4.0, "Vpp"),
+            n_points=3,
+            direction="down",
+            dwell=(30.0, "s"),
+            first_dwell=(300.0, "s"),
+        )
+    )
+    metrics = _run(backend, store, sweep)
+    assert [p.label for p in metrics.points] == ["down 4 Vpp", "down 3 Vpp", "down 2 Vpp"]
+    assert "hysteresis_gap" not in metrics.values  # one direction only
+
+
+def test_sweep_errors(sim_registry: YamlDeviceRegistry, tmp_path: Path) -> None:
+    backend, _ = _backend(sim_registry, tmp_path, camera_grid_side=4)
+    inverted = cmd(
+        "procedures", "tm_voltage_sweep", v_min=(5.0, "Vpp"), v_max=(2.0, "Vpp"), n_points=3
+    )
+    result = backend.execute([*LASER_ON, inverted])
+    assert "v_min" in result.errors[0].message
+    too_high = cmd(
+        "procedures", "tm_voltage_sweep", v_min=(1.0, "Vpp"), v_max=(12.5, "Vpp"), n_points=3
+    )
+    result = backend.execute([too_high])
+    assert "safety validator" in result.errors[0].message
+
+
+def test_procedure_moves_are_validated_against_the_generator(tmp_path: Path) -> None:
+    """Defense in depth: a procedure cannot take the generator beyond ITS range, even if
+    the procedure's own parameter range were wider."""
+    document = YamlDeviceRegistry.from_file(REPO / "configs/devices/simulation.yaml").document
+    data = document.model_dump(mode="json")
+    for device in data["devices"]:
+        if device["device_id"] == "sim_generator":
+            for op in device["operations"]:
+                for spec in op["parameters"]:
+                    if spec["name"] == "amplitude":
+                        spec["maximum"] = 5.0
+    registry = YamlDeviceRegistry(RegistryDocument.model_validate(data))
+    backend, _ = _backend(registry, tmp_path, camera_grid_side=4)
+    sweep = _small(
+        cmd("procedures", "tm_voltage_sweep", v_min=(1.0, "Vpp"), v_max=(8.0, "Vpp"), n_points=2)
+    )
+    result = backend.execute([*LASER_ON, sweep])
+    assert result.status is ExecutionStatus.PARTIAL
+    assert "generator move rejected by safety validator" in result.errors[0].message
+    assert backend.generator_amplitude <= 5.0
+
+
+def test_voltage_history_two_approaches(sim_registry: YamlDeviceRegistry, tmp_path: Path) -> None:
+    backend, store = _backend(sim_registry, tmp_path, camera_grid_side=4)
+    history = _small(cmd("procedures", "voltage_history", target=(3.0, "Vpp")))
+    metrics = _run(backend, store, history)
+    assert [p.label for p in metrics.points] == ["from below 3 Vpp", "from above 3 Vpp"]
+    below, above = (p.values for p in metrics.points)
+    assert below["approach"] == 1 and above["approach"] == -1
+    # after 12 Vpp the cell sits on the descending branch: lower locality (lab: ~0.38 vs ~0.21)
+    assert below["locality_d"] > above["locality_d"]
+    v = metrics.values
+    assert v["hysteresis_gap"] == pytest.approx(abs(below["locality_d"] - above["locality_d"]))
+    assert v["settled"] == 1.0 and v["stability_r_tail"] > 0.9  # 5 min is enough at the end
+    assert v["stability_r"] < 0.9  # ...but the speckle moved a lot since the change
+    assert -1.0 <= v["history_r_start"] <= 1.0 and -1.0 <= v["history_r_end"] <= 1.0
+    assert v["outside_validated_range"] == 0.0
+
+
+def test_voltage_history_without_tm(sim_registry: YamlDeviceRegistry, tmp_path: Path) -> None:
+    backend, store = _backend(sim_registry, tmp_path, camera_grid_side=8)
+    history = cmd(
+        "procedures",
+        "voltage_history",
+        target=(1.5, "Vpp"),
+        low=(1.0, "Vpp"),
+        high=(2.0, "Vpp"),
+        measure_tm=False,
+    )
+    metrics = _run(backend, store, history)
+    assert "locality_d" not in metrics.points[0].values
+    assert "series_points" not in metrics.values and "hysteresis_gap" not in metrics.values
+    assert {"history_r_start", "history_r_end", "settled"} <= set(metrics.values)
+    bad = cmd("procedures", "voltage_history", target=(1.5, "Vpp"), low=(2.0, "Vpp"))
+    assert "low < target < high" in backend.execute([bad]).errors[0].message

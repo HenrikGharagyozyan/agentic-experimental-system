@@ -131,3 +131,69 @@ devices:
           - {name: n_reference_masks, kind: int, minimum: 10, maximum: 1000, required: false, default: 200, description: "random masks for the reference speckle intensity"}
           - {name: noise_repeats, kind: int, minimum: 5, maximum: 64, required: false, default: 8, description: "repeated frames of the focus mask for the signal/noise estimate (snr, signal_level); diagnostic only, does not average or improve the measurement"}
           - {name: seed, kind: int, minimum: 0, maximum: 1000000, required: false, default: 0}
+
+      # --- LC cell procedures. Every generator move inside them is a set_voltage command
+      # checked by the Safety Validator, so they can never leave sim_generator's range.
+      - name: qualify_cell
+        description: >-
+          Is the cell settled? Show one fixed reference mask and capture a frame every
+          frame_interval seconds for duration seconds (no voltage change). Reports the
+          speckle stability: stability_r = Pearson r of the last frame vs the first,
+          stability_r_previous = mean r of consecutive frames (repeatability ceiling),
+          settled = 1 if stability_r >= r_settled, brightness_change, saturation. Run it
+          right after set_voltage: if not settled, wait longer (dwell) before measuring.
+        parameters:
+          - {name: duration, kind: float, unit: s, minimum: 5.0, maximum: 1800.0, required: false, default: 60.0, description: "observation window (the lab: 1-10 min)"}
+          - {name: frame_interval, kind: float, unit: s, minimum: 0.1, maximum: 60.0, required: false, default: 0.5, description: "time between frames (the lab: ~2 frames/s)"}
+          - {name: r_settled, kind: float, minimum: 0.5, maximum: 0.999, required: false, default: 0.9, description: "settled if r(last, first) >= this (the lab's RC check used r >= 0.90)"}
+          - {name: auto_exposure, kind: bool, required: false, default: true}
+          - {name: seed, kind: int, minimum: 0, maximum: 1000000, required: false, default: 0, description: "chooses the reference mask"}
+
+      - name: tm_voltage_sweep
+        description: >-
+          TM (lab_multistart protocol) at n_points voltages from v_min to v_max: direction
+          up, down, or up_down (up, then back down without repeating the top point). Before
+          each point: set_voltage with dwell (first_dwell for the first point). Reports per
+          point: voltage, approach (+1 up / -1 down), locality_d, blind_r_mean,
+          correlation_gate, joint_gate, outside_validated_range; per series: counts of
+          points passing the gates, locality_d span and hysteresis_gap (up vs down at the
+          same voltage). Points above the validated range are flagged, not trusted.
+        parameters:
+          - {name: v_min, kind: float, unit: Vpp, minimum: 0.1, maximum: 12.0}
+          - {name: v_max, kind: float, unit: Vpp, minimum: 0.1, maximum: 12.0}
+          - {name: n_points, kind: int, minimum: 2, maximum: 25}
+          - {name: direction, kind: choice, choices: [up, down, up_down], required: false, default: up}
+          - {name: dwell, kind: float, unit: s, minimum: 0.0, maximum: 3600.0, required: false, default: 60.0, description: "wait after each voltage step before its TM (the lab: 15-300 s)"}
+          - {name: first_dwell, kind: float, unit: s, minimum: 0.0, maximum: 3600.0, required: false, default: 120.0, description: "wait before the first point (the lab: 120-300 s)"}
+          - {name: train_ratio, kind: float, minimum: 2.0, maximum: 64.0, required: false, default: 48.0, description: "number of train masks / N"}
+          - {name: n_validation, kind: int, minimum: 16, maximum: 1024, required: false, default: 128}
+          - {name: n_blind, kind: int, minimum: 16, maximum: 1024, required: false, default: 192, description: "masks in EACH of the two blind sets"}
+          - {name: repeats_per_mask, kind: int, minimum: 1, maximum: 16, required: false, default: 3}
+          - {name: auto_exposure, kind: bool, required: false, default: true}
+          - {name: seed, kind: int, minimum: 0, maximum: 1000000, required: false, default: 0, description: "point i uses seed + i for its masks"}
+
+      - name: voltage_history
+        description: >-
+          Two approaches to one voltage: low -> target (from below), then high -> target
+          (from above), each after prepare_dwell at the preparing voltage. On arrival a
+          fixed reference mask is recorded for duration seconds (this record is the
+          dwell), then optionally a lab_multistart TM. Reports per approach: stability_r
+          (all motion since the change), stability_r_tail and settled (judged on the last
+          settle_window seconds), locality_d and gates; across approaches: history_r_start / history_r_end
+          (r between the two histories' first / last frames) and hysteresis_gap.
+        parameters:
+          - {name: target, kind: float, unit: Vpp, minimum: 0.1, maximum: 12.0}
+          - {name: low, kind: float, unit: Vpp, minimum: 0.1, maximum: 12.0, required: false, default: 0.1, description: "preparing voltage below the target"}
+          - {name: high, kind: float, unit: Vpp, minimum: 0.1, maximum: 12.0, required: false, default: 12.0, description: "preparing voltage above the target (the lab's descending curve was measured after 12 Vpp)"}
+          - {name: prepare_dwell, kind: float, unit: s, minimum: 0.0, maximum: 3600.0, required: false, default: 300.0}
+          - {name: duration, kind: float, unit: s, minimum: 5.0, maximum: 1800.0, required: false, default: 300.0, description: "record at the target after each approach (the lab: 300 s)"}
+          - {name: frame_interval, kind: float, unit: s, minimum: 0.1, maximum: 60.0, required: false, default: 0.5}
+          - {name: r_settled, kind: float, minimum: 0.5, maximum: 0.999, required: false, default: 0.9}
+          - {name: settle_window, kind: float, unit: s, minimum: 1.0, maximum: 1800.0, required: false, default: 60.0, description: "settled is judged on the last settle_window seconds of the record"}
+          - {name: measure_tm, kind: bool, required: false, default: true, description: "lab_multistart TM after each record (gives locality_d and hysteresis_gap)"}
+          - {name: train_ratio, kind: float, minimum: 2.0, maximum: 64.0, required: false, default: 48.0}
+          - {name: n_validation, kind: int, minimum: 16, maximum: 1024, required: false, default: 128}
+          - {name: n_blind, kind: int, minimum: 16, maximum: 1024, required: false, default: 192}
+          - {name: repeats_per_mask, kind: int, minimum: 1, maximum: 16, required: false, default: 3}
+          - {name: auto_exposure, kind: bool, required: false, default: true}
+          - {name: seed, kind: int, minimum: 0, maximum: 1000000, required: false, default: 0}

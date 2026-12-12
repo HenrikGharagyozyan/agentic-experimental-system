@@ -22,7 +22,14 @@ def test_procedures_are_a_virtual_device(sim_registry: YamlDeviceRegistry) -> No
     procedures = sim_registry.get_device("procedures")
     assert procedures is not None
     names = {o.name for o in procedures.operations}
-    assert names == {"calibrate_transmission_matrix", "run_ising_optimization", "focus"}
+    assert names == {
+        "calibrate_transmission_matrix",
+        "run_ising_optimization",
+        "focus",
+        "qualify_cell",
+        "tm_voltage_sweep",
+        "voltage_history",
+    }
 
 
 def test_defaults(sim_registry: YamlDeviceRegistry) -> None:
