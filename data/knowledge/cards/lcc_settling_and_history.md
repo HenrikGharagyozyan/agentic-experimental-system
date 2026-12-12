@@ -1,7 +1,7 @@
 ---
 id: lcc_settling_and_history
-title: "LC cell: settling times, history dependence, OFF vs 0.1 Vpp, reset procedure, drift"
-source: "PhotonicsAI lab (YSU), unpublished lab results: docs/lab/experiments_overview.md §2.2-2.5, §3 (glossary), §4, §6.1; data/lab/data/voltage_history_retry02/analysis.json; lab_reference/code/TM_Retrieval_Codex/platform_bridge/POLICY.json; lab_reference/code/optical_rc/settling_check.py"
+title: "LC cell: settling times, history dependence, OFF vs 0.1 Vpp, the lab's reset (OFF 2 min -> V -> 2 min), drift"
+source: "PhotonicsAI lab (YSU), unpublished lab results and the lab head's answers of 12 Dec 2026: docs/lab/LAB_ANSWERS.md §4; docs/lab/experiments_overview.md §2.2-2.5, §3 (glossary), §4, §6.1; data/lab/data/voltage_history_retry02/analysis.json; lab_reference/code/TM_Retrieval_Codex/platform_bridge/POLICY.json; lab_reference/code/optical_rc/settling_check.py"
 tags: [lab, lc cell, settling, history, hysteresis, drift, stability, reset]
 ---
 A voltage setpoint is not a state: the optical response of the LC cell depends on how
@@ -29,14 +29,20 @@ Dwell practice that varied between campaigns: 15-30 s per ascending step (Oct),
 60 s per step in descending sweeps (120 s first), 300 s before publication TMs (300 s
 first / 60 s next in centred sweeps), 600-900 s in RC cycles. A lab script adds one extra
 180 s dwell when the 1-min fixed-pattern r falls below 0.5 at <= 1 Vpp and keeps both
-measurements. Note: there is no validated settle time; the lab itself treats each as a
-protocol choice.
+measurements. Note: these historical dwells were protocol choices, not validated settle
+times; the lab's current rule is below.
 
 OFF vs 0.1 Vpp: "CH1 OFF" (output disabled) and 0.1 Vpp are different preparations with
 different responses; "no_generator" means the generator was not touched, not that the
 cell was undriven. Historical downward reset: 12 Vpp -> OFF -> 0.1 Vpp -> 5 s OFF -> ON ->
 60-120 s -> target. Note: in a monotone descending sweep such a reset changes the object
 being compared, so descending sweeps deliberately skip it.
+
+Lab rule (lab head, Dec 2026): OFF means the generator output CH1 is disabled. The
+standard preparation (reset) is: output OFF for 2 min -> set the needed voltage -> wait
+2 min; a 2 min dwell after a voltage change is enough. This replaces the historical
+downward reset above as the default preparation. A reset makes the cell arrive at the
+target from OFF (from below); a monotone descending sweep still skips it on purpose.
 
 Illumination change (separate from voltage): after the light changed, the first frame
 (0.05 s) had 11-12% of the original brightness, > 90% recovered after 2.5-2.6 s. With
@@ -48,7 +54,8 @@ data (configs/worlds/lcc_twin.yaml, scripts/calibrate_lcc_twin.py) needs a fast 
 (fixed at 0.5 s; most of the change) plus a slow one of about a minute (49-64 s in the
 two best fits, other fits up to hundreds of seconds: one run barely determines it) and a
 slow random drift. So 5-30 s dwells leave visible motion,
-while after ~5 slow constants (minutes) only drift remains.
+while after ~5 slow constants (minutes) only drift remains. After the lab's 2 min the
+twin keeps a few per cent of the slow component, consistent with "2 min is enough".
 
 Open (lab): separate electrical history, illumination and drift (repeat identical
 voltage paths on different preparations/days; measure cell voltage, temperature, input

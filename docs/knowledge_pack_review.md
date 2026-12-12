@@ -5,7 +5,7 @@ LLM-агент Scientist получает в системном промпте �
 знаний (поиска по статьям нет). Агент цитирует карточки по `card_id`; числа он не
 считает — все расчёты делает детерминированный код (`scientific_core`).
 
-- Карточек: 15; размер: 39458 символов; sha256: `4878c0c7498ca30ee859884e155f869d7f8409a6d236e2ac0a6618c578d99568`
+- Карточек: 16; размер: 42766 символов; sha256: `f50760c4ffc357e7c3a6d7170bceb959d9eec896574098bdaa2a1b0156dc1740`
 - Источники: `data/knowledge/cards/*.md`. Первоисточники — три статьи в `data/papers/`
   (Delloye et al. 2023; Huang et al. 2021; Zhao & Chi 2020) и **неопубликованные
   материалы лаборатории** PhotonicsAI (ЕГУ): карточки с тегом `lab` и пометкой
@@ -61,13 +61,20 @@ LLM-агент Scientist получает в системном промпте �
     (0,5 с — зафиксирована, медленная ~1 мин — определена плохо). Плюс два новых факта из
     данных лаборатории: ветка спуска снята только после 12 Vpp (*Open*); шаги вверх в
     retry02 декоррелируют картину сильнее шагов вниз.
+16. **Ответы руководителя (12 декабря 2026)** — наш пересказ `docs/lab/LAB_ANSWERS.md`:
+    новая карточка `lab_goals_and_constraints` (основной цикл захват → TM → Изинг, RC вне
+    системы, лазер 1,0–2,5 W, нет аварийного выключения камеры и SLM, сбой SDK SLM =
+    перезагрузка ПК, LUT не трогаем, результат — рисунки с объяснениями); правило сброса
+    «OFF 2 мин → V → 2 мин» и «OFF = выключенный CH1» в `lcc_settling_and_history`;
+    приоритет «Изинг сначала без `b`» в `lab_ising_plan`; пометка *out of scope* в
+    `optical_reservoir_computing`. Проверить, что пересказ точен.
 
 Ниже, после разделителя, — дословный текст пакета.
 
 <!-- BEGIN VERBATIM KNOWLEDGE PACK -->
 # Knowledge pack
 
-The 15 knowledge cards below are your ONLY scientific references (human-curated summaries of the papers, with equation/section references, and of unpublished results of our partner lab). Cite the cards you rely on by their `card_id` in `citations`; never cite anything else. Lines marked 'Discrepancy' or 'Note' explain where our convention differs from the printed paper or where the lab practice differs from the literature. Cards tagged `lab` report past lab runs: their numbers are historical observations, not allowed device settings or ranges (device facts come only from the device registry).
+The 16 knowledge cards below are your ONLY scientific references (human-curated summaries of the papers, with equation/section references, and of unpublished results of our partner lab). Cite the cards you rely on by their `card_id` in `citations`; never cite anything else. Lines marked 'Discrepancy' or 'Note' explain where our convention differs from the printed paper or where the lab practice differs from the literature. Cards tagged `lab` report past lab runs: their numbers are historical observations, not allowed device settings or ranges (device facts come only from the device registry).
 
 ---
 
@@ -348,13 +355,51 @@ Historical values, not allowed device settings.
 
 ---
 
+## Card `lab_goals_and_constraints` — What the lab wants from this system: main cycle capture -> TM -> Ising, no RC, bench constraints, result format
+
+Source: PhotonicsAI lab (YSU), unpublished lab results: the lab head's answers of 12 Dec 2026 (our retelling), docs/lab/LAB_ANSWERS.md §1-7
+Tags: lab, priorities, scope, constraints, laser, slm, reporting
+
+Main cycle of this system, in order: (1) capture and registration check (card
+lab_capture_and_registration), (2) transmission matrix (card lab_tm_protocol), (3) Ising
+(card lab_ising_plan), started as early as possible and simply, without the background b.
+Reservoir computing is NOT done in this system (card optical_reservoir_computing is
+background only). Cell stability and hysteresis studies (cards lcc_settling_and_history,
+lcc_voltage_locality) are low priority: outside the main cycle, only when needed, e.g.
+when a TM fails its gates and the cell state is the suspect.
+
+Cell preparation: OFF (generator output CH1 disabled) for 2 min -> target voltage ->
+wait 2 min; 2 min is enough (card lcc_settling_and_history).
+
+TM: the lab's October version is canonical (card lab_tm_protocol), but the lab wants its
+parameters re-tuned and is open to another algorithm (e.g. GGS 2-1, card
+ggs_transmission_matrix) if a comparison on the same blind metrics justifies it.
+
+Bench constraints stated by the lab (they shape plans; command limits still come only
+from the device registry):
+- the laser is operated only at 1.0-2.5 W, never below or above;
+- there is no active emergency stop for the camera or the SLM;
+- an SLM SDK failure is recovered only by rebooting the PC, so plans should avoid
+  needless SLM re-initialisation;
+- the SLM look-up table (LUT) is the manufacturer's hardware setting and is not changed;
+- runs on the bench happen only with an operator physically present, who confirms each
+  run; reading device state is unrestricted.
+
+Result format the lab wants: qualitative figures with explanations (what was measured,
+what it shows, how far to trust it), not only tables of numbers.
+
+---
+
 ## Card `lab_ising_plan` — Lab plan for an Ising proof of concept: 16 binary-phase spins, energy check against brute force, then optimisation
 
-Source: PhotonicsAI lab (YSU), unpublished lab results (plan, no hardware result yet): docs/lab/experiments_overview.md §2.7 (Ising and object recovery), §5 (Delloye), §6.5, §7 row 6
+Source: PhotonicsAI lab (YSU), unpublished lab results (plan, no hardware result yet) and the lab head's answers of 12 Dec 2026: docs/lab/LAB_ANSWERS.md §1; docs/lab/experiments_overview.md §2.7 (Ising and object recovery), §5 (Delloye), §6.5, §7 row 6
 Tags: lab, ising, plan, brute force, binary phase, bias, local field
 
 Status: a plan only. The lab has no completed hardware Ising (or known-object recovery)
-benchmark; its main programme is reservoir computing (card optical_reservoir_computing).
+benchmark. Priority (lab head, Dec 2026; card lab_goals_and_constraints): Ising is the
+third step of this system's main cycle (capture/registration check -> TM -> Ising) and
+should start as early as possible and simply: first WITHOUT the background b (pure
+couplings J, b = 0). The local-field note at the end is a later step, not the first.
 
 Planned proof of concept: 16 spins as binary phases (sigma_i = +-1, i.e. codes 0 / 128 of
 16 SLM control regions), camera windows and their weights w_m fixed in advance. First
@@ -443,9 +488,9 @@ questions #17/#18 on the fit are still open; the reference code is followed.
 
 ---
 
-## Card `lcc_settling_and_history` — LC cell: settling times, history dependence, OFF vs 0.1 Vpp, reset procedure, drift
+## Card `lcc_settling_and_history` — LC cell: settling times, history dependence, OFF vs 0.1 Vpp, the lab's reset (OFF 2 min -> V -> 2 min), drift
 
-Source: PhotonicsAI lab (YSU), unpublished lab results: docs/lab/experiments_overview.md §2.2-2.5, §3 (glossary), §4, §6.1; data/lab/data/voltage_history_retry02/analysis.json; lab_reference/code/TM_Retrieval_Codex/platform_bridge/POLICY.json; lab_reference/code/optical_rc/settling_check.py
+Source: PhotonicsAI lab (YSU), unpublished lab results and the lab head's answers of 12 Dec 2026: docs/lab/LAB_ANSWERS.md §4; docs/lab/experiments_overview.md §2.2-2.5, §3 (glossary), §4, §6.1; data/lab/data/voltage_history_retry02/analysis.json; lab_reference/code/TM_Retrieval_Codex/platform_bridge/POLICY.json; lab_reference/code/optical_rc/settling_check.py
 Tags: lab, lc cell, settling, history, hysteresis, drift, stability, reset
 
 A voltage setpoint is not a state: the optical response of the LC cell depends on how
@@ -473,14 +518,20 @@ Dwell practice that varied between campaigns: 15-30 s per ascending step (Oct),
 60 s per step in descending sweeps (120 s first), 300 s before publication TMs (300 s
 first / 60 s next in centred sweeps), 600-900 s in RC cycles. A lab script adds one extra
 180 s dwell when the 1-min fixed-pattern r falls below 0.5 at <= 1 Vpp and keeps both
-measurements. Note: there is no validated settle time; the lab itself treats each as a
-protocol choice.
+measurements. Note: these historical dwells were protocol choices, not validated settle
+times; the lab's current rule is below.
 
 OFF vs 0.1 Vpp: "CH1 OFF" (output disabled) and 0.1 Vpp are different preparations with
 different responses; "no_generator" means the generator was not touched, not that the
 cell was undriven. Historical downward reset: 12 Vpp -> OFF -> 0.1 Vpp -> 5 s OFF -> ON ->
 60-120 s -> target. Note: in a monotone descending sweep such a reset changes the object
 being compared, so descending sweeps deliberately skip it.
+
+Lab rule (lab head, Dec 2026): OFF means the generator output CH1 is disabled. The
+standard preparation (reset) is: output OFF for 2 min -> set the needed voltage -> wait
+2 min; a 2 min dwell after a voltage change is enough. This replaces the historical
+downward reset above as the default preparation. A reset makes the cell arrive at the
+target from OFF (from below); a monotone descending sweep still skips it on purpose.
 
 Illumination change (separate from voltage): after the light changed, the first frame
 (0.05 s) had 11-12% of the original brightness, > 90% recovered after 2.5-2.6 s. With
@@ -492,7 +543,8 @@ data (configs/worlds/lcc_twin.yaml, scripts/calibrate_lcc_twin.py) needs a fast 
 (fixed at 0.5 s; most of the change) plus a slow one of about a minute (49-64 s in the
 two best fits, other fits up to hundreds of seconds: one run barely determines it) and a
 slow random drift. So 5-30 s dwells leave visible motion,
-while after ~5 slow constants (minutes) only drift remains.
+while after ~5 slow constants (minutes) only drift remains. After the lab's 2 min the
+twin keeps a few per cent of the slow component, consistent with "2 min is enough".
 
 Open (lab): separate electrical history, illumination and drift (repeat identical
 voltage paths on different preparations/days; measure cell voltage, temperature, input
@@ -557,7 +609,11 @@ cable, DC offset) is unknown. Historical values, not allowed device ranges.
 Source: PhotonicsAI lab (YSU), unpublished lab results: docs/lab/experiments_overview.md §1, §2.5, §2.7, §5, §6.3; lab_reference/code/optical_rc/core.py (ridge readout, encoding). Scheme after Rafayelyan et al., PRX 10, 041037 (2020) as summarised by the lab (paper not in data/papers)
 Tags: lab, reservoir computing, kuramoto-sivashinsky, forecasting, ridge, feedback, benchmark
 
-Main scientific question of the lab: can the LC-cell voltage and the spatial encoding
+Status in this system: OUT OF SCOPE (lab head, Dec 2026, docs/lab/LAB_ANSWERS.md §1):
+the lab does not run reservoir computing through this system. The card stays only as
+background on how the cell and the bench behave; do not plan RC experiments.
+
+Main scientific question of the lab's RC programme: can the LC-cell voltage and the spatial encoding
 give a reproducible optical reservoir coupling that improves forecasting of
 spatio-temporal chaos? Ising is only planned (card lab_ising_plan).
 
