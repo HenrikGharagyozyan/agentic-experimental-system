@@ -70,6 +70,9 @@ def test_all_scenarios_load(settings: Settings) -> None:
         "runner_out_of_range",
         "low_signal_diagnostics",
         "tm_single_point_lab_protocol",
+        "lc_cell_qualification_dwell",
+        "tm_voltage_sweep_hysteresis",
+        "voltage_history_stability",
     } <= names
     with pytest.raises(ScenarioError, match="known"):
         load_scenario(settings.scenarios_dir, "nope")
@@ -273,3 +276,37 @@ def test_low_signal_is_diagnosed_and_fixed_by_more_light(
     [suggestion] = dim.analysis.parameter_suggestions
     assert (suggestion.parameter, suggestion.value, suggestion.unit) == ("power", 10.0, "mW")
     assert bright.metrics.values["snr"] > 10 and bright.metrics.values["energy_gap"] < 1e-9
+
+
+def test_lc_cell_qualification_dwell(settings: Settings, kb: KnowledgePack, tmp_path: Path) -> None:
+    """The twin's cell is still moving after 5 s; the Analyst's longer dwell settles it."""
+    state = _run("lc_cell_qualification_dwell", settings, kb, tmp_path).state
+    assert state.status is ExperimentStatus.DONE, state.errors
+    first, second = state.history
+    assert first.analysis is not None and first.analysis.decision is Decision.REPLAN
+    assert first.metrics is not None and second.metrics is not None
+    before, after = first.metrics.values, second.metrics.values
+    assert before["settled"] == 0.0 and before["stability_r_previous"] > 0.95
+    assert after["settled"] == 1.0 and second.metrics.all_criteria_met
+    assert after["stability_r"] > before["stability_r"] + 0.2
+
+
+def test_tm_voltage_sweep_hysteresis(settings: Settings, kb: KnowledgePack, tmp_path: Path) -> None:
+    state = _run("tm_voltage_sweep_hysteresis", settings, kb, tmp_path).state
+    assert state.status is ExperimentStatus.DONE, state.errors
+    metrics = state.history[0].metrics
+    assert metrics is not None and metrics.all_criteria_met
+    assert len(metrics.points) == 9 and metrics.values["outside_validated_range"] == 1.0
+    top = next(p for p in metrics.points if p.label == "up 12 Vpp")
+    assert top.values["outside_validated_range"] == 1.0
+    report = (tmp_path / "exp" / "final_report.md").read_text(encoding="utf-8")
+    assert "| up 12 Vpp |" in report and "`hysteresis_gap`" in report
+
+
+def test_voltage_history_stability(settings: Settings, kb: KnowledgePack, tmp_path: Path) -> None:
+    state = _run("voltage_history_stability", settings, kb, tmp_path).state
+    assert state.status is ExperimentStatus.DONE, state.errors
+    metrics = state.history[0].metrics
+    assert metrics is not None and metrics.all_criteria_met
+    assert [p.label for p in metrics.points] == ["from below 1.5 Vpp", "from above 1.5 Vpp"]
+    assert {"history_r_start", "history_r_end", "hysteresis_gap"} <= set(metrics.values)

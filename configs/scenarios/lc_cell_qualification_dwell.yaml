@@ -1,0 +1,91 @@
+# Demo: LC cell qualification on the twin (medium lcc, parameters fitted to the lab's data,
+# configs/worlds/lcc_twin.yaml). Iteration 1 sets 3 Vpp with a 5 s dwell and watches a fixed
+# mask for 60 s: the speckle is still moving (settled = 0). The Analyst asks for a 300 s
+# dwell; iteration 2 is settled. Virtual time: the minutes of waiting cost milliseconds.
+name: lc_cell_qualification_dwell
+summary: "LC cell twin: 5 s dwell is not settled, the Analyst raises the dwell, settled"
+task:
+  description: >-
+    Bring the liquid-crystal cell to 3 Vpp and decide, by measurement, whether it is
+    stationary enough for a TM measurement (fixed-pattern stability of a reference mask,
+    no clipping).
+  task_type_hint: lc_cell_qualification
+max_iterations: 3
+world:
+  medium: lcc
+  medium_seed: 3
+  noise_seed: 3
+  camera_grid_side: 8
+  initial_slm_grid_side: 4
+
+llm:
+  scientist:
+    - objective: >-
+        Decide whether the LC cell at 3 Vpp is stationary: a fixed reference mask must give
+        the same speckle over a 60 s window (r of the last vs the first frame >= 0.9),
+        without camera clipping.
+      task_type: lc_cell_qualification
+      math_model:
+        description: "Fixed-pattern stability: Pearson r of camera frames of one mask over time."
+        equations:
+          - "r(t) = corr(I(t_0), I(t)) over camera modes, same SLM mask"
+          - "settled = 1 if r(t_end) >= 0.9"
+        variables:
+          I: "camera intensity of all modes for the fixed reference mask"
+          t_0: "first frame of the observation window"
+      parameters: {voltage_vpp: 3.0, window_s: 60.0, r_settled: 0.9}
+      success_criteria:
+        - {metric: settled, op: ">=", target: 1, description: "speckle stable over the window"}
+        - {metric: saturation_fraction, op: "<=", target: 0.01, description: "no clipping"}
+      assumptions:
+        - "The stability window and threshold are fixed in advance (lab practice)."
+      open_questions:
+        - "There is no validated settle time for the cell; the dwell is a protocol choice."
+      citations:
+        - {card_id: lcc_settling_and_history, note: "settling, fixed-pattern r, dwell practice"}
+
+  experiment:
+    - rationale: "Set 3 Vpp with a short dwell and qualify the cell with a 60 s fixed-mask record."
+      steps:
+        - {step_id: s1, action: prepare_light, description: "Laser on", devices: [sim_laser]}
+        - {step_id: s2, action: configure_slm, description: "4x4 macro-pixels", devices: [sim_slm], parameters: {grid_side: 4}}
+        - {step_id: s3, action: set_voltage, description: "3 Vpp, 5 s dwell", devices: [sim_generator], parameters: {amplitude: 3.0, dwell: 5.0}}
+        - {step_id: s4, action: qualify_cell, description: "60 s fixed-mask stability record", devices: [procedures, sim_camera], parameters: {duration: 60.0}, depends_on: [s1, s2, s3]}
+    - rationale: >-
+        The cell was still moving after a 5 s dwell. Wait 300 s at 3 Vpp before qualifying
+        again, as the analyst suggests.
+      steps:
+        - {step_id: s1, action: prepare_light, description: "Laser on", devices: [sim_laser]}
+        - {step_id: s2, action: configure_slm, description: "4x4 macro-pixels", devices: [sim_slm], parameters: {grid_side: 4}}
+        - {step_id: s3, action: set_voltage, description: "3 Vpp, 300 s dwell", devices: [sim_generator], parameters: {amplitude: 3.0, dwell: 300.0}}
+        - {step_id: s4, action: qualify_cell, description: "60 s fixed-mask stability record", devices: [procedures, sim_camera], parameters: {duration: 60.0}, depends_on: [s1, s2, s3]}
+
+  runner:
+    - commands:
+        - {step_id: s1, device_id: sim_laser, operation: set_power, parameters: {power: {value: 10.0, unit: mW}}}
+        - {step_id: s1, device_id: sim_laser, operation: set_emission, parameters: {enabled: {value: true}}}
+        - {step_id: s2, device_id: sim_slm, operation: configure, parameters: {grid_side: {value: 4}}}
+        - {step_id: s3, device_id: sim_generator, operation: set_voltage, parameters: {amplitude: {value: 3.0, unit: Vpp}, dwell: {value: 5.0, unit: s}}}
+        - {step_id: s4, device_id: procedures, operation: qualify_cell, parameters: {duration: {value: 60.0, unit: s}}}
+    - commands:
+        - {step_id: s1, device_id: sim_laser, operation: set_power, parameters: {power: {value: 10.0, unit: mW}}}
+        - {step_id: s1, device_id: sim_laser, operation: set_emission, parameters: {enabled: {value: true}}}
+        - {step_id: s2, device_id: sim_slm, operation: configure, parameters: {grid_side: {value: 4}}}
+        - {step_id: s3, device_id: sim_generator, operation: set_voltage, parameters: {amplitude: {value: 3.0, unit: Vpp}, dwell: {value: 300.0, unit: s}}}
+        - {step_id: s4, device_id: procedures, operation: qualify_cell, parameters: {duration: {value: 60.0, unit: s}}}
+
+  analyst:
+    - decision: REPLAN
+      rationale: >-
+        settled is 0: stability_r is well below the threshold while stability_r_previous is
+        high, so frame-to-frame noise is fine and the speckle itself is still moving. The
+        cell has not settled after the 5 s dwell; wait longer before measuring.
+      anomalies: ["speckle decorrelates during the window: the cell is still relaxing"]
+      recommendations:
+        - "Set 3 Vpp with a 300 s dwell and qualify again with the same 60 s window."
+      referenced_metrics: [settled, stability_r, stability_r_previous, saturation_fraction]
+      parameter_suggestions:
+        - {device_id: sim_generator, operation: set_voltage, parameter: dwell, value: 300.0, unit: s, reason: "the cell needs time to settle after the voltage change"}
+    - decision: DONE
+      rationale: "settled is 1 with no clipping: the cell is stationary at 3 Vpp for this window."
+      referenced_metrics: [settled, stability_r, saturation_fraction]

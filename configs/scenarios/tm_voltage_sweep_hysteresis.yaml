@@ -1,0 +1,78 @@
+# Demo: TM voltage sweep on the LC cell twin (medium lcc). One up_down sweep 1 -> 12 -> 1 Vpp
+# (5 voltages, lab TM protocol at each, 1 frame per mask). The descending points sit on the
+# lab's descending branch: locality differs from the ascending ones at the same voltage
+# (hysteresis_gap). 12 Vpp is above the validated range and flagged: not trusted.
+name: tm_voltage_sweep_hysteresis
+summary: "LC cell twin: up and down TM sweep shows hysteresis; 12 Vpp is flagged as unreliable"
+task:
+  description: >-
+    Map the locality D of the transmission matrix against the generator voltage going up
+    and back down (1-12 Vpp), judging every point by the lab's blind gates, and show
+    whether the cell's response depends on the direction of approach.
+  task_type_hint: tm_voltage_sweep
+max_iterations: 2
+world:
+  medium: lcc
+  medium_seed: 1
+  noise_seed: 1
+  camera_grid_side: 4
+  initial_slm_grid_side: 4
+
+llm:
+  scientist:
+    - objective: >-
+        Measure locality D (TMDP) versus voltage on an up-then-down path and quantify the
+        difference between the two directions at the same voltages, using only points whose
+        TM passes the blind correlation gate inside the validated voltage range.
+      task_type: tm_voltage_sweep
+      math_model:
+        description: "Lab TM model with background; locality = diagonal power fraction."
+        equations:
+          - "I_m(c) = |sum_n t_mn exp(2 pi i c_n / 256) + b_m|^2"
+          - "D = mean_m |t_mm|^2 / sum_n |t_mn|^2"
+          - "gap = mean over voltages measured both ways of |D_up - D_down|"
+        variables:
+          D: "locality of the fitted TM, 1/N (fully mixed) .. 1 (local)"
+      parameters: {v_min_vpp: 1.0, v_max_vpp: 12.0, n_points: 5}
+      success_criteria:
+        - {metric: hysteresis_gap, op: ">=", target: 0.05, description: "direction of approach changes D"}
+        - {metric: series_trusted_points, op: ">=", target: 4, description: "enough reliable points"}
+      assumptions:
+        - "Voltages are generator setpoints; the voltage on the cell is unknown."
+      open_questions:
+        - "Why the lab's TM fits fail above ~10 Vpp is unknown; such points are flagged, not trusted."
+        - "The lab's descending curve was measured only after a 12 Vpp excursion."
+      citations:
+        - {card_id: lcc_voltage_locality, note: "D vs voltage, up/down difference, >10 Vpp unreliable"}
+        - {card_id: lab_tm_protocol, note: "TM fit and blind gates"}
+
+  experiment:
+    - rationale: "One up_down sweep 1-12 Vpp, 5 voltages, 120 s first dwell and 60 s per step."
+      steps:
+        - {step_id: s1, action: prepare_light, description: "Laser on", devices: [sim_laser]}
+        - {step_id: s2, action: configure_slm, description: "4x4 macro-pixels (N = M = 16)", devices: [sim_slm], parameters: {grid_side: 4}}
+        - step_id: s3
+          action: tm_voltage_sweep
+          description: "Lab TM at 1, 3.75, 6.5, 9.25, 12 Vpp up and back down"
+          devices: [procedures, sim_generator, sim_slm, sim_camera]
+          parameters: {v_min: 1.0, v_max: 12.0, n_points: 5, direction: up_down, repeats_per_mask: 1}
+          depends_on: [s1, s2]
+
+  runner:
+    - commands:
+        - {step_id: s1, device_id: sim_laser, operation: set_power, parameters: {power: {value: 10.0, unit: mW}}}
+        - {step_id: s1, device_id: sim_laser, operation: set_emission, parameters: {enabled: {value: true}}}
+        - {step_id: s2, device_id: sim_slm, operation: configure, parameters: {grid_side: {value: 4}}}
+        - step_id: s3
+          device_id: procedures
+          operation: tm_voltage_sweep
+          parameters: {v_min: {value: 1.0, unit: Vpp}, v_max: {value: 12.0, unit: Vpp}, n_points: {value: 5}, direction: {value: up_down}, dwell: {value: 60.0, unit: s}, first_dwell: {value: 120.0, unit: s}, repeats_per_mask: {value: 1}}
+
+  analyst:
+    - decision: DONE
+      rationale: >-
+        Both criteria pass: hysteresis_gap shows that the same voltage gives a different
+        locality going up and coming down, from series_trusted_points reliable points. The
+        12 Vpp point has outside_validated_range = 1 and is not used.
+      anomalies: ["the 12 Vpp point is above the validated range: not reliable"]
+      referenced_metrics: [hysteresis_gap, series_trusted_points, series_locality_d_span, outside_validated_range, locality_d]

@@ -154,7 +154,12 @@ def test_lab_types_cite_lab_sources() -> None:
     for type_id in sorted(lab_types):
         found = catalog.get(type_id)
         assert found is not None
-        implemented = {"tm_single_point"}  # runs in simulation (lab_multistart)
+        implemented = {  # run in simulation (lab_multistart, LC cell twin)
+            "tm_single_point",
+            "lc_cell_qualification",
+            "tm_voltage_sweep",
+            "voltage_history_stability",
+        }
         expected = "implemented" if type_id in implemented else "planned"
         assert found.status == expected, type_id
         assert found.lab_acceptance, type_id
