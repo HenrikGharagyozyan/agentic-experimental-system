@@ -1,5 +1,6 @@
 """Every figure renders to a non-empty PNG from real scenario data (and edge cases)."""
 
+import dataclasses
 from pathlib import Path
 
 import numpy as np
@@ -95,3 +96,28 @@ def test_stability_figure(
 ) -> None:
     [(_, st)] = _data(scenario_run, name, iteration).stability
     assert_png(plots.stability(st, captions.stability(st).title, tmp_path / "st.png"))
+
+
+# --- Ising -----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "iteration"),
+    [("ising_ground_state", 0), ("low_signal_diagnostics", 0), ("two_foci_coupling", 0)],
+)
+def test_ising_figures(
+    scenario_run: ScenarioRunner, tmp_path: Path, name: str, iteration: int
+) -> None:
+    for step, d in _data(scenario_run, name, iteration).ising:
+        for kind in ("ising_signal", "ising_energy", "ising_spins"):
+            title = getattr(captions, kind)(d).title
+            assert_png(getattr(plots, kind)(d, title, tmp_path / f"{step}_{kind}.png"))
+
+
+def test_ising_spins_not_square(scenario_run: ScenarioRunner, tmp_path: Path) -> None:
+    [(_, d)] = _data(scenario_run, "ising_ground_state").ising
+    row = dataclasses.replace(
+        d, best_spins=d.best_spins[:15], ground_spins=None, overlap=None, energy_min=None
+    )
+    assert row.grid_side is None
+    assert_png(plots.ising_spins(row, captions.ising_spins(row).title, tmp_path / "s.png"))

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 from matplotlib.axes import Axes
+from matplotlib.colors import ListedColormap
 from matplotlib.lines import Line2D
 from matplotlib.patches import Rectangle
 from matplotlib.ticker import MaxNLocator
@@ -16,6 +17,7 @@ from matplotlib.ticker import MaxNLocator
 from experimental_system.figures import style
 from experimental_system.figures.data import (
     BLIND_SETS,
+    IsingData,
     SeriesData,
     StabilityData,
     TmCorrelationData,
@@ -58,8 +60,20 @@ def tm_power(d: TmData, title: str, path: Path) -> Path:
         return style.save(fig, path, title)
 
 
-def _cell_outline(row: int, col: int, color: str) -> Rectangle:
-    return Rectangle((col - 0.5, row - 0.5), 1.0, 1.0, fill=False, edgecolor=color, linewidth=0.8)
+def _cell_outline(
+    row: int, col: int, color: str, inset: float = 0.0, linewidth: float = 0.8
+) -> Rectangle:
+    """Outline of one image cell (``inset`` in cell units keeps it clear of cell gaps)."""
+    size = 1.0 - 2 * inset
+    return Rectangle(
+        (col - 0.5 + inset, row - 0.5 + inset),
+        size,
+        size,
+        fill=False,
+        edgecolor=color,
+        linewidth=linewidth,
+        zorder=5,
+    )
 
 
 def tm_blind_r(d: TmData, title: str, path: Path) -> Path:
@@ -360,3 +374,144 @@ def stability(d: StabilityData, title: str, path: Path) -> Path:
         ax.set_ylabel(ylabel)
         fig.legend(loc="outside lower center", ncols=len(d.traces))
         return style.save(fig, path, title)
+
+
+# --- Ising -----------------------------------------------------------------------------------
+
+
+def ising_signal(d: IsingData, title: str, path: Path) -> Path:
+    """Best-so-far measured target signal per optimisation step; the best replica stands out."""
+    best_final = int(np.argmax(d.trajectories[:, -1]))
+    steps = np.arange(d.trajectories.shape[1])
+    with style.styled():
+        fig = style.new_figure()
+        ax = fig.add_subplot()
+        others = [k for k in range(d.trajectories.shape[0]) if k != best_final]
+        for i, k in enumerate(others):
+            ax.plot(
+                steps,
+                d.trajectories[k],
+                color=style.INK_2,
+                linewidth=1.0,
+                alpha=0.45,
+                label="other replicas" if i == 0 else None,
+                zorder=2,
+            )
+        ax.plot(
+            steps,
+            d.trajectories[best_final],
+            color=style.SERIES[0],
+            label=f"best replica ({best_final})",
+            zorder=3,
+        )
+        ax.set_xlabel("Optimisation step")
+        ax.set_ylabel(f"Target signal, best so far ({d.signal_unit or 'a.u.'})")
+        ax.set_xlim(0, steps[-1] if steps[-1] > 0 else 1)
+        if others:
+            fig.legend(loc="outside lower center", ncols=2)
+        return style.save(fig, path, title)
+
+
+def ising_energy(d: IsingData, title: str, path: Path) -> Path:
+    """Exact energy of every replica's final spins; dashed: exact ground-state energy."""
+    r = d.energies.size
+    x = np.arange(r)
+    with style.styled():
+        fig = style.new_figure()
+        ax = fig.add_subplot()
+        ax.scatter(
+            x,
+            d.energies,
+            s=48,
+            color=style.SERIES[0],
+            edgecolor=style.SURFACE,
+            linewidth=1.5,
+            zorder=3,
+        )
+        ax.annotate(
+            f"best {d.energies[d.best]:.3g}",
+            xy=(d.best, d.energies[d.best]),
+            xytext=(6, -12),
+            textcoords="offset points",
+            fontsize=8,
+            color=style.INK,
+        )
+        lows = [float(d.energies.min())]
+        if d.energy_min is not None:
+            style.reference_line(ax, d.energy_min, f"exact minimum {d.energy_min:.3g}")
+            lows.append(d.energy_min)
+        low, high = min(lows), float(d.energies.max())
+        pad = 0.15 * (high - low or abs(low) or 1.0)
+        ax.set_ylim(low - pad, high + pad)
+        ax.set_xlim(-0.6, r - 0.4)
+        ax.set_xticks(x if r <= 20 else x[:: max(1, r // 10)])
+        ax.set_xlabel("Replica")
+        ax.set_ylabel(r"Ising energy $H = -s^{T} J s$ (model units)")
+        return style.save(fig, path, title)
+
+
+def ising_spins(d: IsingData, title: str, path: Path) -> Path:
+    """Best spins on the SLM macro-pixel grid; next to them the exact ground state."""
+    panels = [("Best replica", d.best_spins)]
+    if d.ground_spins is not None:
+        panels.append(("Exact ground state", d.ground_spins))
+    side = d.grid_side
+    shape = (side, side) if side is not None else (1, d.n_spins)
+    cmap = ListedColormap([style.SERIES[1], style.SERIES[0]])  # -1 orange, +1 blue
+    with style.styled():
+        width = 3.4 * len(panels) if side is not None else 7.0
+        fig = style.new_figure(width=max(width, 4.8), height=3.9 if side is not None else 2.2)
+        axes = fig.subplots(1, len(panels), squeeze=False)[0]
+        for ax, (name, spins) in zip(axes, panels, strict=True):
+            grid = spins.reshape(shape)
+            ax.imshow(grid, cmap=cmap, vmin=-1, vmax=1, aspect="equal")
+            ax.grid(False)
+            for (i, j), s in np.ndenumerate(grid):
+                ax.text(
+                    j,
+                    i,
+                    "+" if s > 0 else "\N{MINUS SIGN}",
+                    ha="center",
+                    va="center",
+                    fontsize=10 if side is not None and side <= 8 else 7,
+                    color=style.SURFACE,
+                )
+            if d.ground_spins is not None and name == "Exact ground state":
+                differ = (d.best_spins != d.ground_spins).reshape(shape)
+                for i, j in zip(*np.nonzero(differ), strict=True):
+                    ax.add_patch(_cell_outline(int(i), int(j), style.INK, inset=0.1, linewidth=2.0))
+            for k in range(1, shape[0]):  # surface gap between touching cells
+                ax.axhline(k - 0.5, color=style.SURFACE, linewidth=2.0)
+            for k in range(1, shape[1]):
+                ax.axvline(k - 0.5, color=style.SURFACE, linewidth=2.0)
+            ax.set_title(name, loc="left")
+            ax.set_xticks([])
+            ax.set_yticks([])
+            for spine in ax.spines.values():
+                spine.set_visible(False)
+        if side is not None:
+            axes[0].set_xlabel("SLM macro-pixel column")
+            axes[0].set_ylabel("SLM macro-pixel row")
+        handles = [
+            _square(style.SERIES[0], "+1 (phase 0)"),
+            _square(style.SERIES[1], "-1 (phase \N{GREEK SMALL LETTER PI})"),
+        ]
+        if d.ground_spins is not None and (d.best_spins != d.ground_spins).any():
+            handles.append(
+                Line2D(
+                    [],
+                    [],
+                    marker="s",
+                    linestyle="none",
+                    markersize=9,
+                    markerfacecolor=style.SURFACE,
+                    markeredgecolor=style.INK,
+                    label="differs from best replica",
+                )
+            )
+        fig.legend(handles=handles, loc="outside lower center", ncols=len(handles))
+        return style.save(fig, path, title)
+
+
+def _square(color: str, label: str) -> Line2D:
+    return Line2D([], [], marker="s", linestyle="none", markersize=9, color=color, label=label)
