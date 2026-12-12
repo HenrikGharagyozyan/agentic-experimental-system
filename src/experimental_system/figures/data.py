@@ -56,6 +56,9 @@ class TmData:
     unit: str  # intensity unit ("counts" in simulation, "DN" in the lab)
     gate_r: float = tm_protocol.GATE_R
     reference_r: dict[str, FloatArray] | None = None  # the lab's own r (lab script only)
+    # blind set -> gate result from tm_protocol.blind_quality (empty: not evaluated)
+    correlation_gate: dict[str, bool] = field(default_factory=dict)
+    joint_gate: dict[str, bool] = field(default_factory=dict)
 
     @property
     def n_detectors(self) -> int:
@@ -78,6 +81,11 @@ class TmData:
     def best(self) -> int:
         return int(np.argmax(self.min_r))
 
+    @property
+    def trusted(self) -> bool | None:
+        """Correlation gate passed on both blind sets: only then locality D means something."""
+        return all(self.correlation_gate.values()) if self.correlation_gate else None
+
     def passing(self, blind: str) -> int:
         """Detectors with r >= gate on one blind set."""
         return int((self.r[blind] >= self.gate_r).sum())
@@ -99,12 +107,15 @@ def tm_data(
     )
     train = obs[split["train"]]
     r, flagged, measured, predicted = {}, {}, {}, {}
+    correlation_gate, joint_gate = {}, {}
     for blind in BLIND_SETS:
         o = obs[split[blind]]
         p = np.asarray(prediction[split[blind]], dtype=np.float64)
         quality = tm_protocol.blind_quality(o, p, train)
         r[blind] = quality.r
         flagged[blind] = quality.flags.any(axis=0)
+        correlation_gate[blind] = quality.correlation_gate
+        joint_gate[blind] = quality.joint_gate
         measured[blind], predicted[blind] = o, p
     power = tm_protocol.coupling_power(coefficients)
     square = power.shape[0] == power.shape[1]
@@ -117,6 +128,8 @@ def tm_data(
         predicted=predicted,
         unit=unit,
         reference_r=reference_r,
+        correlation_gate=correlation_gate,
+        joint_gate=joint_gate,
     )
 
 

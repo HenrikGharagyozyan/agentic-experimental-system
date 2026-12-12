@@ -1,5 +1,6 @@
 """Titles (English) and captions (Russian) carry the numbers of the figure data."""
 
+import dataclasses
 import re
 
 import numpy as np
@@ -173,3 +174,13 @@ def test_criteria_never_met(passed: tuple[bool, ...]) -> None:
     text = captions.criteria(data)
     assert text.title.startswith(f"Criteria not all met after {len(passed)} iteration")
     assert "(не выполнен)" in text.caption
+
+
+def test_tm_power_warns_when_untrusted(scenario_run: ScenarioRunner) -> None:
+    [(_, tm)] = _data(scenario_run, "tm_single_point_lab_protocol").tm
+    assert tm.trusted is True and tm.correlation_gate == {"blind_full": True, "blind_half": True}
+    failed = dataclasses.replace(tm, correlation_gate={"blind_full": False, "blind_half": True})
+    text = captions.tm_power(failed)
+    _check(text)
+    assert "untrusted" in text.title and "не доверяем" in text.caption
+    assert "untrusted" not in captions.tm_power(tm).title

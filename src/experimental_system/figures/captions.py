@@ -77,16 +77,26 @@ def tm_power(d: TmData) -> FigureText:
         )
     lo, hi = int(np.argmin(d.local)), int(np.argmax(d.local))
     locality = d.locality_d or 0.0
+    conclusion = (
+        f"средняя диагональная доля D = {locality:.3f}: от {d.local[lo]:.3f} у детектора "
+        f"{lo} до {d.local[hi]:.3f} у детектора {hi}, при {uniform:.3f} для равномерной "
+        "связи."
+    )
+    title = f"Locality D = {locality:.2f} (uniform coupling would give {uniform:.2f})"
+    if d.trusted is False:
+        title = f"Locality D = {locality:.2f}, untrusted: the TM fails the correlation gate"
+        conclusion += (
+            " Модель не прошла критерий корреляции на слепых выборках, поэтому D в этой "
+            "точке не доверяем."
+        )
     return FigureText(
-        f"Locality D = {locality:.2f} (uniform coupling would give {uniform:.2f})",
+        title,
         _caption(
             shown,
             "Тёмная диагональ значит, что свет на детектор приходит в основном от «своей» "
             f"зоны (локальная связь); равномерная карта (около 1/N = {uniform:.2f} в каждой "
             "клетке) — полное перемешивание.",
-            f"средняя диагональная доля D = {locality:.3f}: от {d.local[lo]:.3f} у детектора "
-            f"{lo} до {d.local[hi]:.3f} у детектора {hi}, при {uniform:.3f} для равномерной "
-            "связи.",
+            conclusion,
         ),
     )
 
