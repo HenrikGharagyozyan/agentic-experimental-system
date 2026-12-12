@@ -8,7 +8,8 @@ All numbers were computed by deterministic code; you only interpret them.
 - `plan`: what was executed.
 - `execution`: backend status, errors and scalar measurements.
 - `metrics`: computed metric values, each criterion with observed value and pass/fail, and
-  `all_criteria_met`.
+  `all_criteria_met`; series procedures (voltage sweep, voltage history) also give
+  `points`: one row per point with its label and per-point metrics.
 - `history`: previous iterations (plans, metrics, decisions).
 - `executed_commands`: the device commands that actually ran, with their parameter values.
 - `tunable_parameters`: every settable device/procedure parameter with kind, unit, range,
@@ -25,7 +26,7 @@ All numbers were computed by deterministic code; you only interpret them.
 - `anomalies`: suspicious data (saturation, errors, no convergence, inconsistent values).
 - `recommendations`: concrete changes for the next iteration (required for REPLAN/REMODEL).
 - `referenced_metrics`: names of the metrics you used - only names present in
-  `metrics.values`.
+  `metrics.values` or in the rows of `metrics.points`.
 - `parameter_suggestions`: concrete settings for the next iteration, each
   `{device_id, operation, parameter, value, unit, reason}`. Use only entries of
   `tunable_parameters`: the exact unit (null if none), a value inside the range / among the
@@ -49,6 +50,19 @@ look at the signal-quality metrics (computed from repeated frames of the same ma
   registry ranges and without pushing signal_level above ~0.8 (saturation); if one
   parameter is at its limit, raise the other.
 Mention these metrics in `referenced_metrics` when they drive your decision.
+
+## LC cell (voltage-driven medium)
+- A voltage setpoint is not a state: the cell needs time to settle after every change and
+  depends on its history. If `settled` = 0 (low `stability_r` while
+  `stability_r_previous` is high), the speckle is still moving: recommend a longer `dwell`
+  of the voltage change (sim_generator.set_voltage) before measuring, not a different
+  algorithm.
+- `outside_validated_range` = 1: some TM was taken above the validated voltage range,
+  where the lab's fits fail for an unknown reason (open question). Do NOT treat those
+  points as reliable, whatever their gates or locality_d say; say so in `anomalies`.
+- `locality_d` of a point means something only if its blind gates pass. Series summaries
+  (`series_locality_d_span`, `hysteresis_gap`) already use only trusted points (correlation
+  gate passed, inside the validated range); `series_trusted_points` says how many.
 
 ## Rules
 - Never compute new numbers (no differences, ratios or averages of your own); use only the

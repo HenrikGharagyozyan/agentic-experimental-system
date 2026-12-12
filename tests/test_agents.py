@@ -100,6 +100,15 @@ def test_analyst_prompt_signal_diagnostics_use_catalog_names() -> None:
     assert "SNR ~ sqrt(signal)" in prompt and "k^2" in prompt  # shot-noise step sizing
 
 
+def test_analyst_prompt_lc_cell_rules_use_catalog_names() -> None:
+    from experimental_system.scientific_core.catalog import METRICS
+
+    prompt = load_prompt("analyst")
+    for metric in ("settled", "outside_validated_range", "series_trusted_points"):
+        assert f"`{metric}`" in prompt and metric in METRICS
+    assert "Do NOT treat those" in prompt and "`dwell`" in prompt
+
+
 def test_scientist_happy_path_pack_in_system_prompt_no_devices() -> None:
     llm = FakeLLM("scientist", [_spec()])
     spec = run_scientist(llm, PACK, ScientistInput(task=TASK), experiment_types=TYPES)
