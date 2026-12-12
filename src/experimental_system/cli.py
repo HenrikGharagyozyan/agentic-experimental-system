@@ -28,7 +28,7 @@ from experimental_system.schemas.task import TaskRequest
 from experimental_system.storage.run_store import RunStore, StorageError, read_jsonl
 
 app = typer.Typer(
-    help="Agentic Experimental System: autonomous experiments in simulation.",
+    help="Agentic Experimental System: autonomous experiments in simulation or on the lab.",
     no_args_is_help=True,
     add_completion=False,
 )
@@ -37,6 +37,11 @@ app = typer.Typer(
 class LLMChoice(StrEnum):
     fake = "fake"
     openrouter = "openrouter"
+
+
+class BackendChoice(StrEnum):
+    simulation = "simulation"
+    lab = "lab"
 
 
 def _settings() -> Settings:
@@ -124,9 +129,15 @@ def run(
     approve: Annotated[
         bool | None, typer.Option("--approve/--no-approve", help="Confirm before each execute")
     ] = None,
+    backend: Annotated[
+        BackendChoice | None,
+        typer.Option(help="Where commands run (default: EXPSYS_BACKEND); lab: the lab executor"),
+    ] = None,
 ) -> None:
-    """Run the autonomous experiment loop in simulation."""
+    """Run the autonomous experiment loop (simulation, or the lab through the lab executor)."""
     settings = _settings()
+    if backend is not None:
+        settings = settings.model_copy(update={"backend": backend.value})
     if model is not None:
         try:
             settings = settings.with_model(model)
