@@ -162,6 +162,14 @@ class SeriesPoint:
 
 
 @dataclass(frozen=True)
+class GateCounts:
+    total: int
+    correlation: int  # correlation gate passed
+    joint: int  # joint gate passed
+    trusted: int
+
+
+@dataclass(frozen=True)
 class SeriesData:
     points: tuple[SeriesPoint, ...]
     hysteresis_gap: float | None
@@ -173,6 +181,16 @@ class SeriesData:
     @property
     def has_tm(self) -> bool:
         return any(p.correlation_gate is not None for p in self.points)
+
+    def counts(self, up: bool) -> GateCounts:
+        """Gate counts of the points reached from below (up) or from above."""
+        pts = [p for p in self.points if p.up is up]
+        return GateCounts(
+            total=len(pts),
+            correlation=sum(bool(p.correlation_gate) for p in pts),
+            joint=sum(bool(p.joint_gate) for p in pts),
+            trusted=sum(p.trusted for p in pts),
+        )
 
     @property
     def trusted_locality(self) -> list[float]:
