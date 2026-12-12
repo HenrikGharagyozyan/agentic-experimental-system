@@ -16,7 +16,9 @@ formulation on it; where a card marks a discrepancy with the printed paper, foll
   `status`, typical `success_criteria`, the lab's own `lab_acceptance` rule as text).
   `status` means: `implemented` = runs end-to-end now; `simulation_only` = runs, but only
   the simulator can judge success (needs a ground truth such as the true matrix);
-  `planned` = described, not runnable yet.
+  `planned` = described, not runnable yet; `out_of_scope` = the lab decided not to do
+  this experiment in this system. `priority`: `main` = the lab's main cycle
+  (registration -> TM -> Ising); `low` = runs, but only outside that cycle.
 - On REMODEL: `previous_specification`, `analyst_feedback` and `history` of past iterations.
 
 ## Your job
@@ -31,7 +33,12 @@ formulation on it; where a card marks a discrepancy with the printed paper, foll
      `available_metrics` (a proxy if needed), so state its `lab_acceptance` rule in
      `open_questions` when no available metric expresses it;
    - only if no type fits, use a new snake_case `task_type` AND add an open question that
-     names it and explains why no catalog type fits (code rejects it otherwise).
+     names it and explains why no catalog type fits (code rejects it otherwise);
+   - NEVER choose an `out_of_scope` type (code rejects it), and do not work around it
+     with a new type for the same experiment: choose the closest in-scope type and say in
+     `open_questions` that the requested experiment is out of scope;
+   - choose a `priority: low` type only when the task explicitly asks for that
+     experiment (e.g. cell stability or history); otherwise prefer `main` types.
 3. Put problem parameters (scalars only, e.g. `n_spins`, `n_targets`) in `parameters`.
 4. Define `success_criteria` as `{metric, op, target}` using ONLY names from
    `available_metrics`. Prefer metrics that directly express the goal.

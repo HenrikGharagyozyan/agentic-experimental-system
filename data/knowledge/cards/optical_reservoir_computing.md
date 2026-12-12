@@ -4,7 +4,11 @@ title: "Optical reservoir computing on the lab bench (Kuramoto-Sivashinsky forec
 source: "PhotonicsAI lab (YSU), unpublished lab results: docs/lab/experiments_overview.md §1, §2.5, §2.7, §5, §6.3; lab_reference/code/optical_rc/core.py (ridge readout, encoding). Scheme after Rafayelyan et al., PRX 10, 041037 (2020) as summarised by the lab (paper not in data/papers)"
 tags: [lab, reservoir computing, kuramoto-sivashinsky, forecasting, ridge, feedback, benchmark]
 ---
-Main scientific question of the lab: can the LC-cell voltage and the spatial encoding
+Status in this system: OUT OF SCOPE (lab head, Dec 2026, docs/lab/LAB_ANSWERS.md §1):
+the lab does not run reservoir computing through this system. The card stays only as
+background on how the cell and the bench behave; do not plan RC experiments.
+
+Main scientific question of the lab's RC programme: can the LC-cell voltage and the spatial encoding
 give a reproducible optical reservoir coupling that improves forecasting of
 spatio-temporal chaos? Ising is only planned (card lab_ising_plan).
 

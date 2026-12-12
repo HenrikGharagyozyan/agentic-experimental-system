@@ -14,10 +14,10 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
-from experimental_system.schemas.analysis import CriterionResult, Metrics
+from experimental_system.schemas.analysis import CriterionResult, Metrics, PointMetrics
 from experimental_system.schemas.execution import ExecutionResult, Measurement
 from experimental_system.schemas.task import SuccessCriterion
-from experimental_system.scientific_core import ising, metrics, tm_protocol
+from experimental_system.scientific_core import cell_stability, ising, metrics, tm_protocol
 from experimental_system.scientific_core.catalog import METRICS
 from experimental_system.scientific_core.signal import signal_quality
 
@@ -46,18 +46,35 @@ def evaluate_criteria(
 def compute_metrics(
     execution: ExecutionResult, load: ArrayLoader, criteria: Sequence[SuccessCriterion]
 ) -> Metrics:
-    values = compute_values(execution, load)
-    return Metrics(values=values, criteria=evaluate_criteria(values, criteria))
+    values, points = _evaluate(execution, load)
+    return Metrics(values=values, criteria=evaluate_criteria(values, criteria), points=points)
 
 
 def compute_values(execution: ExecutionResult, load: ArrayLoader) -> dict[str, float]:
-    # One group per producing command (fallback: per step) - preserves execution order.
+    """Flat metrics (the ones success criteria refer to)."""
+    return _evaluate(execution, load)[0]
+
+
+def compute_points(execution: ExecutionResult, load: ArrayLoader) -> list[PointMetrics]:
+    """Per-point table of series procedures (voltage sweep, voltage history)."""
+    return _evaluate(execution, load)[1]
+
+
+def _group_by_command(execution: ExecutionResult) -> OrderedDict[str, dict[str, Measurement]]:
+    """One group per producing command (fallback: per step) - preserves execution order."""
     steps: OrderedDict[str, dict[str, Measurement]] = OrderedDict()
     for m in execution.measurements:
         key = f"c{m.command_index}" if m.command_index is not None else f"s:{m.step_id}"
         steps.setdefault(key, {})[m.name] = m
+    return steps
 
+
+def _evaluate(
+    execution: ExecutionResult, load: ArrayLoader
+) -> tuple[dict[str, float], list[PointMetrics]]:
+    steps = _group_by_command(execution)
     values: dict[str, float] = {}
+    points: list[PointMetrics] = []
     frames = [m.value for m in execution.measurements if m.name == "n_frames"]
     if frames:
         values["n_measurements"] = float(sum(frames))
@@ -82,6 +99,18 @@ def compute_values(execution: ExecutionResult, load: ArrayLoader) -> dict[str, f
             values.update(_lab_protocol_values(step, load))
         if "focus_intensity" in step:
             values.update(_focus_values(step))
+        if "stability_frames" in step:
+            values.update(_stability_values(step, load))
+        if "series_voltages" in step:
+            series = _series_points(step, load)
+            series_values = _series_values(step, series, load)
+            flagged = series_values.pop("outside_validated_range")
+            values.update(series_values)
+            # any TM above the validated range taints the iteration
+            values["outside_validated_range"] = max(
+                values.get("outside_validated_range", 0.0), flagged
+            )
+            points += [PointMetrics(label=label, values=v) for label, v in series]
     if ising_runs:
         first = _ising_values(ising_runs[0], load)
         last = _ising_values(ising_runs[-1], load) if len(ising_runs) > 1 else first
@@ -89,10 +118,17 @@ def compute_values(execution: ExecutionResult, load: ArrayLoader) -> dict[str, f
         if len(ising_runs) > 1 and "replica_overlap" in first and "replica_overlap" in last:
             values["replica_overlap_change"] = last["replica_overlap"] - first["replica_overlap"]
 
-    unknown = set(values) - set(METRICS)
+    flags = [m.value for m in execution.measurements if m.name == "outside_validated_range"]
+    if flags:  # single calibrations report the flag as a measurement
+        values["outside_validated_range"] = max(
+            [values.get("outside_validated_range", 0.0)] + flags
+        )
+
+    unknown = (set(values) | {k for p in points for k in p.values}) - set(METRICS)
     if unknown:  # programming error: catalog and evaluation out of sync
         raise RuntimeError(f"metrics missing from the catalog: {sorted(unknown)}")
-    return {k: v for k, v in values.items() if math.isfinite(v)}
+    finite = {k: v for k, v in values.items() if math.isfinite(v)}
+    return finite, points
 
 
 def _ref(step: dict[str, Measurement], name: str) -> str:
@@ -114,21 +150,36 @@ def _calibration_values(step: dict[str, Measurement], load: ArrayLoader) -> dict
 
 
 def _lab_protocol_values(step: dict[str, Measurement], load: ArrayLoader) -> dict[str, float]:
-    """Blind-set quality of the lab TM protocol (docs/lab/TM_PROTOCOL_NOTES.md).
+    """Blind-set quality of the lab TM protocol (docs/lab/TM_PROTOCOL_NOTES.md)."""
+    return _lab_values(
+        np.asarray(load(_ref(step, "tm_codes")), dtype=np.uint8),
+        np.asarray(load(_ref(step, "tm_observed")), dtype=np.float64),
+        load(_ref(step, "tm_coefficients")),
+        _split(step),
+    )
 
-    Worst of the two blind sets (full codes 0-255 and half codes 0-127): the r numbers
-    are the minimum over both, and a gate is 1 only if it passes on both.
-    """
-    codes = np.asarray(load(_ref(step, "tm_codes")), dtype=np.uint8)
-    observed = np.asarray(load(_ref(step, "tm_observed")), dtype=np.float64)
-    coefficients = load(_ref(step, "tm_coefficients"))  # (N + 1, M), lab axes
+
+def _split(step: dict[str, Measurement]) -> dict[str, slice]:
     n_blind = int(step["tm_blind_masks"].value)
-    split = tm_protocol.SplitCounts(
+    return tm_protocol.SplitCounts(
         train=int(step["tm_train_masks"].value),
         validation=int(step["tm_validation_masks"].value),
         blind_full=n_blind,
         blind_half=n_blind,
     ).slices()
+
+
+def _lab_values(
+    codes: npt.NDArray[np.uint8],
+    observed: npt.NDArray[np.float64],
+    coefficients: npt.NDArray[Any],
+    split: dict[str, slice],
+) -> dict[str, float]:
+    """Blind quality and locality of one lab TM.
+
+    The lab judges the two blind sets apart (full codes, half codes): mean r / fraction
+    are the minimum over both, and a gate is 1 only if it passes on both.
+    """
     prediction = tm_protocol.predict(tm_protocol.field(codes), coefficients)
     train = observed[split["train"]]
     quality = [
@@ -144,7 +195,119 @@ def _lab_protocol_values(step: dict[str, Measurement], load: ArrayLoader) -> dic
     n_controls, n_outputs = coefficients.shape[0] - 1, coefficients.shape[1]
     if n_controls == n_outputs:  # output m faces control m only when the grids coincide
         power = tm_protocol.coupling_power(coefficients)
-        out["tm_local_power"] = float(tm_protocol.local_power(power).mean())
+        out["locality_d"] = float(tm_protocol.local_power(power).mean())
+    return out
+
+
+def _stability_dict(
+    frames: npt.NDArray[Any],
+    r_settled: float,
+    times: npt.NDArray[Any] | None = None,
+    settle_window: float | None = None,
+) -> dict[str, float]:
+    st = cell_stability.stability(frames, r_settled, times, settle_window)
+    out = {
+        "stability_r": st.stability_r,
+        "stability_r_previous": st.stability_r_previous,
+        "settled": float(st.settled),
+        "brightness_change": st.brightness_change,
+    }
+    if settle_window is not None:
+        out["stability_r_tail"] = st.stability_r_tail
+    return out
+
+
+def _stability_values(step: dict[str, Measurement], load: ArrayLoader) -> dict[str, float]:
+    """qualify_cell: one fixed-mask record."""
+    return _stability_dict(load(_ref(step, "stability_frames")), step["r_settled"].value)
+
+
+def _series_points(
+    step: dict[str, Measurement], load: ArrayLoader
+) -> list[tuple[str, dict[str, float]]]:
+    """(label, values) per point of tm_voltage_sweep / voltage_history."""
+    voltages = load(_ref(step, "series_voltages"))
+    approach = load(_ref(step, "series_approach"))
+    outside = load(_ref(step, "series_outside"))
+    history = load(_ref(step, "history_frames")) if "history_frames" in step else None
+    tm = None
+    if "series_tm_coefficients" in step:
+        tm = (
+            load(_ref(step, "series_tm_codes")),
+            load(_ref(step, "series_tm_observed")),
+            load(_ref(step, "series_tm_coefficients")),
+            _split(step),
+        )
+    points = []
+    for i, (v, a, o) in enumerate(zip(voltages, approach, outside, strict=True)):
+        values = {
+            "voltage": float(v),
+            "approach": float(a),
+            "outside_validated_range": float(o),
+        }
+        if history is not None:
+            values.update(
+                _stability_dict(
+                    history[i],
+                    step["r_settled"].value,
+                    load(_ref(step, "stability_times")),
+                    step["settle_window"].value,
+                )
+            )
+            label = f"from {'below' if a > 0 else 'above'} {float(v):g} Vpp"
+        else:
+            label = f"{'up' if a > 0 else 'down'} {float(v):g} Vpp"
+        if tm is not None:
+            codes, observed, coefficients, split = tm
+            values.update(
+                _lab_values(
+                    np.asarray(codes[i], dtype=np.uint8),
+                    np.asarray(observed[i], dtype=np.float64),
+                    coefficients[i],
+                    split,
+                )
+            )
+        points.append((label, values))
+    return points
+
+
+def _series_values(
+    step: dict[str, Measurement],
+    points: list[tuple[str, dict[str, float]]],
+    load: ArrayLoader,
+) -> dict[str, float]:
+    """Series summary. Trusted point = correlation gate passed and not outside the
+    validated range: only there locality_d means something."""
+    values = [v for _, v in points]
+    out = {"outside_validated_range": max(v["outside_validated_range"] for v in values)}
+    if any("blind_r_mean" in v for v in values):
+        trusted = [
+            v.get("correlation_gate") == 1.0 and v["outside_validated_range"] == 0.0 for v in values
+        ]
+        out["series_points"] = float(len(values))
+        out["series_trusted_points"] = float(sum(trusted))
+        out["series_correlation_passed"] = float(sum(v["correlation_gate"] for v in values))
+        out["series_joint_passed"] = float(sum(v["joint_gate"] for v in values))
+        with_d = [(v, t) for v, t in zip(values, trusted, strict=True) if "locality_d" in v]
+        trusted_d = [v["locality_d"] for v, t in with_d if t]
+        if len(trusted_d) >= 2:
+            out["series_locality_d_span"] = max(trusted_d) - min(trusted_d)
+        gap = cell_stability.hysteresis_gap(
+            [v["voltage"] for v, _ in with_d],
+            [int(v["approach"]) for v, _ in with_d],
+            [v["locality_d"] for v, _ in with_d],
+            [t for _, t in with_d],
+        )
+        if gap is not None:
+            out["hysteresis_gap"] = gap
+    if "history_frames" in step:
+        history = load(_ref(step, "history_frames"))
+        out["history_r_start"], out["history_r_end"] = cell_stability.history_correlation(
+            history[0], history[1]
+        )
+        for name in ("stability_r", "stability_r_previous", "stability_r_tail", "settled"):
+            out[name] = min(v[name] for v in values)  # the worse approach decides
+        out["brightness_change"] = max((v["brightness_change"] for v in values), key=abs)
     return out
 
 

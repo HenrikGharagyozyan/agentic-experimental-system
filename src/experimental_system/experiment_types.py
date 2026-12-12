@@ -6,7 +6,8 @@ File format::
       - type_id: ising_ground_state
         title: ...
         goal: ...
-        status: implemented          # implemented | simulation_only | planned
+        status: implemented          # implemented | simulation_only | planned | out_of_scope
+        priority: main               # main | low (default main)
         success_criteria:
           - {metric: energy_gap, op: "<=", target: 0.0}
         ...

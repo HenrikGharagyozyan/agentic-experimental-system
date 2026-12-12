@@ -40,6 +40,9 @@ uv run expsys run --scenario two_foci_coupling        # тонкая среда,
 uv run expsys run --scenario runner_out_of_range      # валидатор отклоняет 500 мВт
 uv run expsys run --scenario low_signal_diagnostics   # мало света → низкий snr → 10 мВт → успех
 uv run expsys run --scenario tm_single_point_lab_protocol  # протокол TM лаборатории: joint gate → 9 кадров → успех
+uv run expsys run --scenario lc_cell_qualification_dwell   # двойник LCC: dwell 5 с не хватает → 300 с → settled
+uv run expsys run --scenario tm_voltage_sweep_hysteresis   # двойник LCC: TM вверх и вниз 1–12 Vpp, гистерезис D
+uv run expsys run --scenario voltage_history_stability     # двойник LCC: 1,5 Vpp снизу и сверху (как retry02)
 uv run expsys show <experiment_id>                    # сводка прогона
 ```
 
@@ -65,7 +68,8 @@ uv run expsys knowledge --full   # весь системный промпт Scie
 материалы (`docs/lab/*.md`, `data/lab/`, `lab_reference/`) лежат только локально и в git
 не попадают. Их код управляет реальным железом: его только читают, никогда не запускают
 и не импортируют. Наши заметки о лаборатории:
-[docs/lab/OPEN_QUESTIONS.md](docs/lab/OPEN_QUESTIONS.md) (вопросы руководителю) и
+[docs/lab/OPEN_QUESTIONS.md](docs/lab/OPEN_QUESTIONS.md) (вопросы руководителю),
+[docs/lab/LAB_ANSWERS.md](docs/lab/LAB_ANSWERS.md) (его ответы и что мы с ними делаем) и
 [docs/lab/TM_PROTOCOL_NOTES.md](docs/lab/TM_PROTOCOL_NOTES.md) (алгоритм восстановления TM).
 
 Алгоритм TM лаборатории повторён в `scientific_core/tm_protocol.py` (в калибровке —
@@ -76,6 +80,20 @@ uv run expsys knowledge --full   # весь системный промпт Scie
 uv run python scripts/tm_protocol_report.py   # уровень 2 пропускается, если нет data/lab
 ```
 
+Двойник ЖК-ячейки (среда симуляции `lcc`, `scientific_core/lcc_twin.py`) подогнан к
+таблицам лаборатории; параметры лежат в `configs/worlds/lcc_twin.yaml` (только наши
+подобранные числа). Перекалибровать / сверить / напечатать отчёт двойник ↔ лаборатория:
+
+```bash
+uv run python scripts/calibrate_lcc_twin.py           # отчёт (только агрегаты)
+uv run python scripts/calibrate_lcc_twin.py --check   # конфиг совпадает с новым fit?
+uv run python scripts/calibrate_lcc_twin.py --write   # записать configs/worlds/lcc_twin.yaml
+```
+
+Время в симуляции виртуальное: выдержки (`dwell`) и кадры двигают часы backend, никто не
+спит. Выдержка по умолчанию — 120 с; сброс ячейки по правилу лаборатории — процедура
+`procedures.reset_cell` (OFF 120 с → напряжение → 120 с). Пути к конфигам относительны текущей папки — запускайте из корня репозитория.
+
 Тесты, читающие `data/lab`, пропускаются, если папки нет (у других разработчиков и в CI).
 
 ### Типы экспериментов
@@ -83,10 +101,14 @@ uv run python scripts/tm_protocol_report.py   # уровень 2 пропуск�
 Scientist выбирает `task_type` из каталога
 [configs/experiment_types.yaml](configs/experiment_types.yaml). Это данные, а не код:
 новый тип добавляется правкой YAML. У каждого типа есть цель, входы, выходы, критерии
-(только метрики `scientific_core`), правило приёмки лаборатории и статус: `implemented`,
-`simulation_only` или `planned`. Тип вне каталога допустим, если Scientist задал о нём
-open question. Из лабораторных типов работает `tm_single_point` (симуляция, критерий
-`joint_gate ≥ 1`), остальные пока `planned`.
+(только метрики `scientific_core`), правило приёмки лаборатории, статус (`implemented`,
+`simulation_only`, `planned`, `out_of_scope`) и приоритет (`main` / `low`). Тип вне
+каталога допустим, если Scientist задал о нём open question; тип `out_of_scope`
+(лаборатория решила его не делать) Scientist не выбирает. Основной цикл лаборатории:
+захват → TM → Изинг. Из лабораторных типов работают (симуляция) `tm_single_point`
+(`joint_gate ≥ 1`) и на двойнике LCC `tm_voltage_sweep`, а также `lc_cell_qualification`
+и `voltage_history_stability` (`priority: low`, вне основного цикла). Проверка захвата —
+`planned`; RC и «масштаб и другие задачи» — `out_of_scope`.
 
 ### С настоящей LLM (OpenRouter)
 
@@ -113,23 +135,23 @@ uv run expsys run --scenario ising_ground_state --llm openrouter --model <дру
 ```bash
 uv run pytest                    # ~20 с
 uv run ruff check . && uv run ruff format --check .
-uv run mypy                      # strict
-MYPYPATH=src uv run mypy --strict scripts/tm_protocol_report.py   # scripts/ вне files mypy
+uv run mypy                      # strict (src, tests, scripts)
 EXPSYS_RUN_LIVE=1 uv run pytest -m live   # реальный OpenRouter (нужен ключ, платно)
 ```
 
 ## Структура
 
 ```
-configs/devices/simulation.yaml   Device Registry (симуляция; вымышленные значения)
+configs/devices/simulation.yaml   Device Registry (симуляция; генератор — история лаборатории, не подтверждено)
 configs/scenarios/*.yaml          демо-сценарии: задача + мир симуляции + ответы FakeLLM
 configs/experiment_types.yaml     каталог типов экспериментов (выбор task_type)
+configs/worlds/lcc_twin.yaml      подобранные параметры двойника LCC (scripts/calibrate_lcc_twin.py)
 data/knowledge/cards/*.md         карточки знаний: статьи + материалы лаборатории (тег lab)
 docs/lab/                         наши заметки о лаборатории (материалы лаборатории — локально)
 src/experimental_system/
   schemas/         Pydantic-контракты (extra="forbid")
   devices/         YAML-реестр + Safety Validator
-  scientific_core/ оптика, модели T, Изинг, GGS/GS, метрики, вычисление Metrics
+  scientific_core/ оптика, модели T, Изинг, GGS/GS, протокол TM, двойник LCC, метрики
   optimization/    быстрый внутренний цикл (batch-flip, simulated annealing)
   backends/        интерфейс backend + SimulationBackend
   knowledge/       карточки → knowledge pack (проверка, лимит размера)

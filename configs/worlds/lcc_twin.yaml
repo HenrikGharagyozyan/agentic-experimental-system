@@ -1,0 +1,23 @@
+# LCC digital twin parameters (scientific_core/lcc_twin.py). PHENOMENOLOGICAL model,
+# fitted by scripts/calibrate_lcc_twin.py; regenerate with --write, verify with
+# --check. Only fitted model numbers are stored here, not the lab's data.
+# D is defined on the lab's 4x4 square geometry. The descending curve was measured
+# only after a 12 Vpp excursion; the twin uses it for any reversal (open question).
+# Above ~10 Vpp the lab's TM fits are unreliable for unknown reasons (open question);
+# the twin keeps the measured D there but flags such points (validated_max_vpp).
+source: data/lab/data/summary_tables/tmdp_23_voltage_six_run_summary.csv (ascending, Oct 2026); data/lab/data/summary_tables/summary.json
+  (descending + OFF, Oct 2026); data/lab/data/voltage_history_retry02 (fixed-mask stability, 26 Oct 2026)
+reference_grid_side: 4
+up_vpp: [0.1, 1.0, 1.1, 1.5, 1.8, 2.1, 2.7, 3.6, 5.0, 6.0, 8.0, 10.0, 12.0]
+up_d: [0.075, 0.069, 0.154, 0.253, 0.314, 0.344, 0.375, 0.392, 0.355, 0.329, 0.394, 0.568, 0.823]
+down_vpp: [0.1, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0]
+down_d: [0.136, 0.185, 0.197, 0.213, 0.174, 0.195, 0.161, 0.195, 0.838, 0.861]
+off_d: 0.166
+off_coordinate: 0.194
+hysteresis_offset: 1.64
+down_gain: 0.0662
+fast_fraction: 0.796
+tau_fast_s: 0.5
+tau_slow_s: 64.3
+correlation_length: 0.747
+drift_rate: 0.0114

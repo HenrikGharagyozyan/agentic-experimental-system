@@ -18,7 +18,14 @@ from experimental_system.schemas.task import SuccessCriterion
 # - simulation_only: runs end-to-end, but only the simulator can judge success
 #                    (a criterion needs a ground truth such as the true transmission matrix).
 # - planned:         described (goal, inputs, outputs, lab acceptance), not runnable yet.
-ExperimentTypeStatus = Literal["implemented", "simulation_only", "planned"]
+# - out_of_scope:    the lab decided not to do it in this system; kept for the record, the
+#                    Scientist must not choose it (enforced in code).
+ExperimentTypeStatus = Literal["implemented", "simulation_only", "planned", "out_of_scope"]
+RUNNABLE_STATUSES = frozenset({"implemented", "simulation_only"})
+
+# - main: part of the lab's main cycle (registration -> TM -> Ising);
+# - low:  runs, but only outside the main cycle, when a task asks for it explicitly.
+ExperimentTypePriority = Literal["main", "low"]
 
 
 class ExperimentType(Contract):
@@ -28,6 +35,7 @@ class ExperimentType(Contract):
     title: NonEmptyStr
     goal: NonEmptyStr
     status: ExperimentTypeStatus
+    priority: ExperimentTypePriority = "main"
     inputs: list[NonEmptyStr] = Field(default_factory=list)
     outputs: list[NonEmptyStr] = Field(default_factory=list)
     # Typical machine-checkable criteria. Metric names must exist in the scientific core's
@@ -41,7 +49,7 @@ class ExperimentType(Contract):
 
     @model_validator(mode="after")
     def _runnable_types_have_criteria(self) -> "ExperimentType":
-        if self.status != "planned" and not self.success_criteria:
+        if self.status in RUNNABLE_STATUSES and not self.success_criteria:
             raise ValueError(
                 f"{self.type_id}: a runnable type ({self.status}) needs success_criteria"
             )

@@ -104,11 +104,107 @@ METRICS: dict[str, MetricInfo] = {
         "calibrate_transmission_matrix (algorithm lab_multistart)",
         "higher",
     ),
-    "tm_local_power": MetricInfo(
-        "Lab TM protocol locality D: mean over modes of the share of a mode's coupling "
-        "power that comes from its own control pixel, in [0, 1]; 1 = purely local "
-        "(weak scattering), 1/N = fully mixed. Only when camera modes = control pixels.",
+    "locality_d": MetricInfo(
+        "Locality D of the fitted TM (the lab's TMDP): mean over modes of the share of a "
+        "mode's coupling power that comes from its own control pixel, in [1/N, 1]; 1 = purely "
+        "local (weak scattering), 1/N = fully mixed. Only when camera modes = control pixels; "
+        "meaningful only if the blind gates pass.",
         "calibrate_transmission_matrix (algorithm lab_multistart)",
+        "-",
+    ),
+    "outside_validated_range": MetricInfo(
+        "1 if a TM was measured with the generator above the validated range (default "
+        "10 Vpp), else 0. The lab's TM fits fail there for an unknown reason (open "
+        "question): such points are NOT reliable, whatever their gates say.",
+        "calibrate_transmission_matrix, tm_voltage_sweep, voltage_history (LC cell)",
+        "lower",
+    ),
+    "stability_r": MetricInfo(
+        "Pearson r of the last vs the first frame of a fixed reference mask: how much the "
+        "speckle moved during the record. Low after a recent voltage change (cell not "
+        "settled) or with drift. voltage_history: the record starts at the voltage change, "
+        "so this is all motion since then (the worse of the two approaches).",
+        "qualify_cell, voltage_history",
+        "higher",
+    ),
+    "stability_r_previous": MetricInfo(
+        "Mean Pearson r of consecutive frames of the fixed mask: the repeatability ceiling "
+        "set by noise; stability_r cannot exceed it.",
+        "qualify_cell, voltage_history",
+        "higher",
+    ),
+    "stability_r_tail": MetricInfo(
+        "voltage_history: Pearson r of the last frame vs the frame settle_window seconds "
+        "earlier - did the speckle still move at the end of the dwell? The worse of the two "
+        "approaches.",
+        "voltage_history",
+        "higher",
+    ),
+    "settled": MetricInfo(
+        "1 if the fixed-mask record is stable enough, else 0: qualify_cell - stability_r >= "
+        "r_settled; voltage_history - stability_r_tail >= r_settled for BOTH approaches. "
+        "If 0, wait longer (dwell) before measuring.",
+        "qualify_cell, voltage_history",
+        "higher",
+    ),
+    "brightness_change": MetricInfo(
+        "Mean brightness of the last frame / first frame - 1 (fixed mask). A stable mean "
+        "does not imply a stable speckle.",
+        "qualify_cell, voltage_history",
+        "-",
+    ),
+    "history_r_start": MetricInfo(
+        "Pearson r between the first frames after reaching the same voltage from below and "
+        "from above (fixed mask): low = the two histories give different speckle.",
+        "voltage_history",
+        "-",
+    ),
+    "history_r_end": MetricInfo(
+        "Like history_r_start for the last frames of the two records.",
+        "voltage_history",
+        "-",
+    ),
+    "hysteresis_gap": MetricInfo(
+        "Mean |locality_d(up) - locality_d(down)| over voltages measured in both directions, "
+        "using only trusted points (correlation_gate = 1, outside_validated_range = 0). "
+        "Absent if no voltage has a trusted point in both directions.",
+        "tm_voltage_sweep (direction up_down), voltage_history",
+        "-",
+    ),
+    "series_points": MetricInfo(
+        "Number of TM points of a voltage series.", "tm_voltage_sweep, voltage_history", "-"
+    ),
+    "series_trusted_points": MetricInfo(
+        "Points with correlation_gate = 1 and outside_validated_range = 0: only their "
+        "locality_d means something.",
+        "tm_voltage_sweep, voltage_history",
+        "higher",
+    ),
+    "series_correlation_passed": MetricInfo(
+        "Points of the series passing the correlation gate.",
+        "tm_voltage_sweep, voltage_history",
+        "higher",
+    ),
+    "series_joint_passed": MetricInfo(
+        "Points of the series passing the joint gate (stricter: at N = 16 one flagged "
+        "output is allowed).",
+        "tm_voltage_sweep, voltage_history",
+        "higher",
+    ),
+    "series_locality_d_span": MetricInfo(
+        "max - min of locality_d over the trusted points of the series: how far the "
+        "voltage moved the locality. Absent with fewer than two trusted points.",
+        "tm_voltage_sweep",
+        "-",
+    ),
+    "voltage": MetricInfo(
+        "Per point of a series: generator setpoint in Vpp (setpoint, not the voltage on the cell).",
+        "tm_voltage_sweep, voltage_history (per point)",
+        "-",
+    ),
+    "approach": MetricInfo(
+        "Per point of a series: +1 reached from below (up), -1 from above (down).",
+        "tm_voltage_sweep, voltage_history (per point)",
         "-",
     ),
     "enhancement": MetricInfo(

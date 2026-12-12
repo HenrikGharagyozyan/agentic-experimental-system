@@ -54,6 +54,16 @@ def _iteration(record: IterationRecord) -> list[str]:
         lines += ["| Метрика | Значение |", "|---|---|"]
         lines += [f"| `{k}` | {_fmt(v)} |" for k, v in record.metrics.values.items()]
         lines.append("")
+    if record.metrics is not None and record.metrics.points:
+        columns = list(dict.fromkeys(k for pt in record.metrics.points for k in pt.values))
+        lines += [
+            "| Точка | " + " | ".join(f"`{c}`" for c in columns) + " |",
+            "|---|" + "---|" * len(columns),
+        ]
+        for pt in record.metrics.points:
+            cells = " | ".join(_fmt(pt.values.get(c)) for c in columns)
+            lines.append(f"| {pt.label} | {cells} |")
+        lines.append("")
     if record.metrics is not None and record.metrics.criteria:
         lines += ["| Критерий | Наблюдение | Выполнен |", "|---|---|---|"]
         for c in record.metrics.criteria:

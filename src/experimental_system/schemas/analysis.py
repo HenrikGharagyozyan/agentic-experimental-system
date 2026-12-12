@@ -17,11 +17,23 @@ class CriterionResult(Contract):
     passed: bool
 
 
+class PointMetrics(Contract):
+    """Numbers of one point of a series procedure (e.g. one voltage of a sweep)."""
+
+    label: NonEmptyStr  # e.g. "up 2 Vpp"
+    values: dict[Identifier, FiniteFloat] = Field(default_factory=dict)
+
+
 class Metrics(Contract):
-    """Numbers computed by scientific_core. Never produced by an LLM."""
+    """Numbers computed by scientific_core. Never produced by an LLM.
+
+    ``values`` are the flat metrics that success criteria refer to; ``points`` is the
+    per-point table of series procedures (voltage sweep, voltage history), for reading.
+    """
 
     values: dict[Identifier, FiniteFloat] = Field(default_factory=dict)
     criteria: list[CriterionResult] = Field(default_factory=list)
+    points: list[PointMetrics] = Field(default_factory=list)
 
     @computed_field  # type: ignore[prop-decorator]
     @property

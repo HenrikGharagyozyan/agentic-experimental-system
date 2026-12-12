@@ -100,6 +100,17 @@ Agents exchange **Pydantic models**, never free text.
 - **Defense in depth for hardware.** The orchestrator validates every command before
   `execute()`, and the hardware backend **always re-validates** every command through the
   Safety Validator itself before it reaches a device.
+- **Lab rules for real hardware** (from the lab head, `docs/lab/LAB_ANSWERS.md`):
+  - Runs on the bench happen **only with an operator physically present**, and the
+    operator **confirms every run** that changes device state (no batch or standing
+    approval). Reading device state (queries that change no settings) is unrestricted.
+  - The laser is operated **only at 1.0–2.5 W**, never below or above. The limits live
+    in `configs/devices/lab.yaml` and are enforced by the Safety Validator.
+  - There is **no active emergency stop** for the camera or the SLM: never rely on one.
+  - **Handle the SLM SDK carefully:** a single SDK session, no needless
+    re-initialisation, no parallel access. An SDK failure is recovered only by
+    rebooting the PC.
+  - The SLM LUT is the manufacturer's hardware setting: never change it.
 - **Iteration limit.** The orchestrator always has a max-iterations guard.
 - **The LLM provider is never hard-coded.** Agents depend only on our interface
   "request → Pydantic object" (`LLMClient`). First adapter: OpenRouter (OpenAI-compatible
