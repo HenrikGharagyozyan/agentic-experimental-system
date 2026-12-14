@@ -13,6 +13,7 @@
           "parity": "N",
           "port": "COM1",
           "prompt": ">",
+          "prompt_line": "Viper V-5>",
           "stop_bits": 1,
           "timeout_s": 3.0
         },
@@ -70,6 +71,7 @@
         "description": "Mono camera (Alkeria Celera, alkusb3). Exposure, ROI, frame rate and gain are not set by our system: their limits are unknown ([audit] §2), the operator configures the camera and we only capture with a software trigger.",
         "device_id": "lab_camera",
         "driver": {
+          "burst_length": 1,
           "camera_index": 0,
           "capture_attempts": 3,
           "frame_timeout_s": 1.2,
@@ -78,6 +80,7 @@
           "rearm_pause_ms": 120,
           "serial_number": "A0805E3B",
           "trigger": "software",
+          "trigger_delay": 0,
           "trigger_interval_margin_ms": 5
         },
         "kind": "camera",
@@ -109,6 +112,7 @@
           "lowering_floor_vpp": 0.01,
           "lowering_off_s": 60.0,
           "model": "DG812",
+          "modulation_modes": "BURS,SWE,AM,ASK,FM,FSK,PM,PSK,PWM,VOLT:COUP",
           "offset_v": 0.0,
           "readback_tolerance_hz": 1.0,
           "readback_tolerance_offset_v": 0.001,

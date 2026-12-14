@@ -4,7 +4,9 @@
 #   [answers] docs/lab/LAB_ANSWERS.md - the lab head's answers of 12 Dec 2026;
 #   [audit]   docs/lab/driver_interfaces.md - audit of the lab PC, 12 Dec 2026 (local file,
 #             not in git): facts read from the lab's code, configs and saved logs;
-#   [hw]      docs/lab/hardware_audit.md - hardware audit, 2 Dec 2026 (local file).
+#   [hw]      docs/lab/hardware_audit.md - hardware audit, 2 Dec 2026 (local file);
+#   [audit2]  docs/lab/driver_interfaces_2.md - second audit of the lab PC, 14 Dec 2026
+#             (local file): query strings, reply formats, camera trigger sequence.
 # Values the audits mark "unknown" are not here (SLM and laser serial numbers, camera
 # limits, amplifier gain, real load and voltage at the cell). An operation or parameter
 # that is not listed is rejected by the Safety Validator and by the lab executor. Open
@@ -44,6 +46,9 @@ devices:
       stop_bits: 1
       line_ending: "\r\n"
       prompt: ">"
+      # [audit2] §3: every reply is "<value>\r\nViper V-5>" (no command echo); the
+      # driver accepts nothing else
+      prompt_line: "Viper V-5>"
       timeout_s: 3.0
     operations:
       - name: read_status
@@ -116,8 +121,12 @@ devices:
       # [audit] §1.2: last confirmed serial number; whether index 0 is this camera today
       # is unknown, so the executor compares serial_number after opening
       serial_number: A0805E3B
-      # [audit] §2: December profiles use the software trigger
+      # [audit] §2: December profiles use the software trigger; [audit2] §1: the lab's
+      # start_software_camera sets source software, delay 0 (native units), enabled, burst
+      # length 1 frame if the camera offers bursts, then acquire
       trigger: software
+      trigger_delay: 0
+      burst_length: 1
       # [audit] §1.2: the lab's scripts select the camera by index 0
       camera_index: 0
       # [audit] §2: the working acquisition polls the buffer every 1 ms for up to 1.2 s and
@@ -174,6 +183,9 @@ devices:
       readback_tolerance_hz: 1.0
       readback_tolerance_offset_v: 0.001
       load_hiz_readback_ohm: 9.9e+37
+      # [audit2] §7: modulation modes the lab's LabGate adapter checks (:SOUR1:<mode>:STAT?);
+      # the executor only reads them and refuses to set a voltage while any is on
+      modulation_modes: "BURS,SWE,AM,ASK,FM,FSK,PM,PSK,PWM,VOLT:COUP"
       # [answers] §8: lowering the voltage: CH1 OFF, wait 60 s, CH1 ON at 0.01 Vpp, wait
       # 30 s, then the new voltage. Fixed values of the procedure, never command parameters
       # (the commands' own minimum stays 0.1 Vpp)

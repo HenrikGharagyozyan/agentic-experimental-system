@@ -147,6 +147,7 @@ def test_driver_settings_from_the_audit(lab_registry: YamlDeviceRegistry) -> Non
     assert generator["load"] == "INF"  # a string, not YAML's float infinity
     assert generator["readback_tolerance_offset_v"] == 0.001
     assert generator["load_hiz_readback_ohm"] == 9.9e37
+    assert str(generator["modulation_modes"]).split(",")[0] == "BURS"
     camera = driver("lab_camera")
     assert (camera["camera_index"], camera["poll_interval_ms"], camera["rearm_pause_ms"]) == (
         0,
@@ -154,9 +155,15 @@ def test_driver_settings_from_the_audit(lab_registry: YamlDeviceRegistry) -> Non
         120,
     )
     assert (camera["min_trigger_interval_ms"], camera["trigger_interval_margin_ms"]) == (38, 5)
+    assert (camera["trigger"], camera["trigger_delay"], camera["burst_length"]) == (
+        "software",
+        0,
+        1,
+    )
     assert driver("lab_camera")["serial_number"] == "A0805E3B"
     laser = driver("lab_laser")
     assert (laser["port"], laser["baud_rate"], laser["line_ending"]) == ("COM1", 19200, "\r\n")
+    assert laser["prompt_line"] == "Viper V-5>"
     # unknown in the audits, so not in the registry
     assert "serial_number" not in slm and "serial_number" not in laser
 
