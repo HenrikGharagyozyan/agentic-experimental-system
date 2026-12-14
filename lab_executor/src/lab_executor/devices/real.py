@@ -118,7 +118,9 @@ class RealGenerator:
 
     [audit] §1.3 and [audit2] §2, §7:
     - open: ResourceManager, open_resource (timeout from the registry), *IDN? with model and
-      serial number compared, then :SYST:CHAN:CUR CH1 (the lab's adapter does the same);
+      serial number compared; open and status never write anything;
+    - :SYST:CHAN:CUR CH1 (as the lab's adapter does) is the first write of the session,
+      right before the first set_output / set_voltage / outputs_off, and only once;
     - every write is followed by *OPC? (must reply "1") and :SYST:ERR? (first field 0);
     - replies: ON/OFF or 1/0, numbers in plain or scientific notation (2.000000E+01),
       Hi-Z load reads 9.9E+37;
@@ -135,6 +137,7 @@ class RealGenerator:
         self.manager: Any = None
         self.resource: Any = None
         self.idn: Optional[str] = None
+        self.channel_selected = False
 
     # --- transport ------------------------------------------------------------------------
 
@@ -196,7 +199,12 @@ class RealGenerator:
         self.resource.timeout = int(d["visa_timeout_ms"])
         self.idn = self._query("*IDN?")
         check_idn(self.idn, str(d["model"]), str(d["serial_number"]))
-        self._write(f":SYST:CHAN:CUR CH{self._ch}")
+
+    def _select_channel(self) -> None:
+        """The session's first write: select CH1 on the instrument (once)."""
+        if not self.channel_selected:
+            self._write(f":SYST:CHAN:CUR CH{self._ch}")
+            self.channel_selected = True
 
     def _modulation(self) -> dict[str, bool]:
         modes = [m.strip() for m in str(self.driver["modulation_modes"]).split(",") if m.strip()]
@@ -229,6 +237,7 @@ class RealGenerator:
 
     def set_output(self, enabled: bool) -> None:
         ch = self._ch
+        self._select_channel()
         self._write(f":OUTP{ch} {'ON' if enabled else 'OFF'}")
         if self._on_off(f":OUTP{ch}?") != enabled:
             raise DriverError(f"generator CH{ch} did not switch {'on' if enabled else 'off'}")
@@ -243,8 +252,10 @@ class RealGenerator:
             )
         if self._on_off(f":OUTP{ch}?"):  # already ON: only the amplitude changes
             self._check_profile(frequency_hz)
+            self._select_channel()
             self._write(f":SOUR{ch}:VOLT {amplitude_vpp:.9g}")
         else:  # OFF: profile and amplitude first, ON last (never the other way round)
+            self._select_channel()
             self._write(f":OUTP{ch}:LOAD {d['load']}")
             self._write(f":SOUR{ch}:FUNC {d['function']}")
             self._write(f":SOUR{ch}:VOLT:UNIT {d['amplitude_unit']}")
@@ -291,6 +302,10 @@ class RealGenerator:
     def outputs_off(self) -> Status:
         """CH1 and CH2 OFF, both read back. Both writes are tried even if one fails."""
         errors = []
+        try:  # the OFF commands name their channel: a failed selection does not stop them
+            self._select_channel()
+        except DriverError as exc:
+            errors.append(str(exc))
         for channel in (1, 2):
             try:
                 self._write(f":OUTP{channel} OFF")

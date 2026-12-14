@@ -16,6 +16,7 @@ DRIVER = dict(REGISTRY.devices["lab_generator"].driver)
 RULE = VoltageRule.from_registry(REGISTRY)
 IDN = "Rigol Technologies,DG812,DG8A265103083,00.02.06.00.01"
 MODES = str(DRIVER["modulation_modes"]).split(",")
+SELECT = ":SYST:CHAN:CUR CH1"
 PROFILE = [
     ":OUTP1:LOAD INF",
     ":SOUR1:FUNC SIN",
@@ -152,17 +153,22 @@ def _go(generator: RealGenerator, target: float) -> str:
 # --- open, status --------------------------------------------------------------------------
 
 
-def test_open_checks_identity_then_selects_ch1_with_a_checked_write(visa: FakeVisa) -> None:
-    RealGenerator(DRIVER).open()
+def test_open_and_status_write_nothing(visa: FakeVisa) -> None:
+    generator = RealGenerator(DRIVER)
+    generator.open()
+    generator.status()
     instrument = visa.instrument
     assert visa.opened == ["USB0::0x1AB1::0x0643::DG8A265103083::INSTR"]
     assert instrument.timeout == 3000
-    assert instrument.log == [
-        "Q *IDN?",
-        "W :SYST:CHAN:CUR CH1",
-        "Q *OPC?",
-        "Q :SYST:ERR?",
-    ]
+    assert instrument.log[0] == "Q *IDN?"
+    assert instrument.writes() == []  # not even the channel shown on the screen
+
+
+def test_the_channel_is_selected_once_before_the_first_command(visa: FakeVisa) -> None:
+    generator, instrument = _opened(visa)
+    generator.set_output(False)
+    generator.set_output(False)
+    assert instrument.writes() == [":SYST:CHAN:CUR CH1", ":OUTP1 OFF", ":OUTP1 OFF"]
 
 
 def test_a_wrong_instrument_gets_no_write(visa: FakeVisa) -> None:
@@ -229,7 +235,7 @@ def test_from_off_the_profile_and_amplitude_come_before_on(visa: FakeVisa) -> No
     generator, instrument = _opened(visa)
     instrument.volt = 11.0  # an old high amplitude is programmed while CH1 is off
     assert _go(generator, 3.0) == FROM_OFF
-    assert instrument.writes() == [*PROFILE, ":SOUR1:VOLT 3", ":OUTP1 ON"]
+    assert instrument.writes() == [SELECT, *PROFILE, ":SOUR1:VOLT 3", ":OUTP1 ON"]
     assert instrument.volt_at_on == [3.0]  # 11 Vpp never reached the cell
     assert instrument.outputs[1] and instrument.volt == 3.0
 
@@ -239,6 +245,7 @@ def test_down_goes_through_off_and_the_floor_with_on_last(visa: FakeVisa) -> Non
     instrument.outputs[1], instrument.volt = True, 5.0
     assert _go(generator, 3.0) == DOWN
     assert instrument.writes() == [
+        SELECT,
         ":OUTP1 OFF",
         *PROFILE,
         ":SOUR1:VOLT 0.01",
@@ -252,13 +259,16 @@ def test_up_with_ch1_on_writes_only_the_amplitude(visa: FakeVisa) -> None:
     generator, instrument = _opened(visa)
     instrument.outputs[1] = True
     assert _go(generator, 5.0) == UP
-    assert instrument.writes() == [":SOUR1:VOLT 5"]
+    assert instrument.writes() == [SELECT, ":SOUR1:VOLT 5"]
 
 
 def test_every_write_is_followed_by_opc_and_the_error_queue(visa: FakeVisa) -> None:
     generator, instrument = _opened(visa)
     generator.set_output(False)
     assert instrument.log == [
+        "W :SYST:CHAN:CUR CH1",
+        "Q *OPC?",
+        "Q :SYST:ERR?",
         "W :OUTP1 OFF",
         "Q *OPC?",
         "Q :SYST:ERR?",
@@ -315,7 +325,7 @@ def test_outputs_off_switches_both_and_reads_both(visa: FakeVisa) -> None:
     generator, instrument = _opened(visa)
     instrument.outputs = {1: True, 2: True}
     assert generator.outputs_off() == {"ch1_on": False, "ch2_on": False}
-    assert instrument.writes() == [":OUTP1 OFF", ":OUTP2 OFF"]
+    assert instrument.writes() == [SELECT, ":OUTP1 OFF", ":OUTP2 OFF"]
 
 
 def test_outputs_off_tries_ch2_even_when_ch1_fails(visa: FakeVisa) -> None:
@@ -324,7 +334,7 @@ def test_outputs_off_tries_ch2_even_when_ch1_fails(visa: FakeVisa) -> None:
     instrument.opc = "0"  # every write's *OPC? fails
     with pytest.raises(DriverError, match="not confirmed OFF"):
         generator.outputs_off()
-    assert instrument.writes() == [":OUTP1 OFF", ":OUTP2 OFF"]
+    assert instrument.writes() == [SELECT, ":OUTP1 OFF", ":OUTP2 OFF"]  # a failed select too
 
 
 def test_missing_pyvisa_is_a_clear_error(monkeypatch: pytest.MonkeyPatch) -> None:
