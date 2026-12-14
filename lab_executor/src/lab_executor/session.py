@@ -8,9 +8,10 @@ SLM. Every SDK call runs on one dedicated thread for the whole session (the SDK'
 affinity is unknown; a timeout needs a thread anyway). ``Create_SDK`` gets the registry's
 ``open_timeout_s`` (60 s, as in the lab's worker). A call that does not return cannot be
 cancelled: the session marks the SLM as hung, writes the ``slm_needs_reboot`` flag and the
-process must end with ``os._exit`` after its results are written (``must_exit``). The flag
-blocks the SLM in every later session until the operator reboots the PC and deletes it:
-an SDK failure is recovered only by a reboot (lab rule).
+process must end with ``os._exit`` after its results are written (``must_exit``). A
+failure inside the SDK while opening (SdkFailure: Create_SDK crashed or refused) writes
+the flag too. The flag blocks the SLM in every later session until the operator reboots
+the PC and deletes it: an SDK failure is recovered only by a reboot (lab rule).
 
 Shutdown, every action tried even if another failed:
 1. generator, if this session opened it:
@@ -30,7 +31,14 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from pathlib import Path
 from typing import Any, Callable, Optional, TextIO, TypeVar
 
-from lab_executor.devices.base import Camera, DeviceFactories, Generator, Laser, Slm
+from lab_executor.devices.base import (
+    Camera,
+    DeviceFactories,
+    Generator,
+    Laser,
+    SdkFailure,
+    Slm,
+)
 from lab_executor.result import now_iso
 
 SLM_FLAG = "slm_needs_reboot"
@@ -163,7 +171,7 @@ class Session:
             )
             try:
                 self.slm.open()
-            except SlmNeedsReboot as exc:
+            except (SlmNeedsReboot, SdkFailure) as exc:  # hung, or failed inside the SDK
                 self._raise_flag(str(exc))
                 raise
         return self.slm

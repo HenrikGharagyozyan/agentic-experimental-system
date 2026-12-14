@@ -70,8 +70,6 @@ def _lut(tmp_path: Path, content: bytes = b"LUT 0 0\n") -> tuple[Path, str]:
 def test_slm_checks_its_lut_before_anything_else(tmp_path: Path) -> None:
     path, digest = _lut(tmp_path)
     assert check_lut_file(str(path), digest.upper()) == path
-    with pytest.raises(NotImplementedError, match="Create_SDK"):  # check passed, then stub
-        RealSlm({"lut_file": str(path), "lut_sha256": digest}).open()
     with pytest.raises(DriverError, match="never changed"):
         RealSlm({"lut_file": str(path), "lut_sha256": "0" * 64}).open()
     with pytest.raises(DriverError, match="cannot be read"):

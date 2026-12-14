@@ -14,6 +14,12 @@ from typing import Any, Callable, Protocol, Union
 Status = dict[str, Union[bool, int, float, str]]
 
 
+class SdkFailure(RuntimeError):
+    """A vendor SDK failed inside its own call (Create_SDK crashed or refused). For the SLM
+    the lab's rule applies: recovered only by rebooting the PC, so the session raises the
+    slm_needs_reboot flag. Problems found before the SDK is entered are not this."""
+
+
 @dataclass(frozen=True)
 class Frame:
     image: "Any"  # numpy uint8 array (rows, columns): the camera's current ROI

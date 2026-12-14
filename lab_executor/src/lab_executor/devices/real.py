@@ -13,10 +13,11 @@ into ``sys.modules``. Every unexpected reply is a DriverError, never a guess.
 import hashlib
 import importlib
 import re
+import time
 from pathlib import Path
 from typing import Any, Optional
 
-from lab_executor.devices.base import DeviceFactories, Frame, Status
+from lab_executor.devices.base import DeviceFactories, Frame, SdkFailure, Status
 from lab_executor.limits import Registry
 
 DOC = "docs/lab/driver_interfaces.md"
@@ -24,6 +25,10 @@ DOC = "docs/lab/driver_interfaces.md"
 
 class DriverError(RuntimeError):
     """A device answered unexpectedly or failed a check; its state is unknown."""
+
+
+class SlmSdkFailure(DriverError, SdkFailure):
+    """The Blink SDK failed in Create_SDK: the PC must be rebooted (lab rule)."""
 
 
 def _vendor(name: str) -> Any:
@@ -79,21 +84,166 @@ def check_idn(idn: str, model: str, serial_number: str) -> None:
 
 
 class RealSlm:
+    """Meadowlark SLM through the Blink SDK's C wrapper (ctypes), board 1.
+
+    [audit] §1.1 (the lab's working adapter): the wrapper DLL is loaded from the SDK folder
+    after os.add_dll_directory; Create_SDK(bit depth, out board count, out constructed,
+    nematic, RAM write, GPU, max transient frames, regional LUT NULL); the geometry from
+    Get_image_width / Get_image_height; Load_LUT_file(board, path) == 0; Write_image(board,
+    uint8 pointer, bytes, wait_for_trigger, flip, refresh, timeout ms) == 0;
+    ImageWriteComplete(board, timeout ms) == 0; then the settle wait (60 ms); Delete_SDK.
+
+    The LUT is checked (SHA-256 against the registry) before the SDK is touched, and only
+    the registry's file is ever loaded. close() is safe after a failed or partial open:
+    Delete_SDK is called whenever Create_SDK returned. Every call runs on the session's
+    one SLM thread (session.SlmThread), which also enforces the timeouts.
+    """
+
     def __init__(self, driver: dict[str, Any]) -> None:
         self.driver = driver
+        self.dll: Any = None
+        self.dll_dir: Any = None
+        self.created = False
+        self.geometry: Optional[tuple[int, int]] = None
+        self.sleep = time.sleep
+
+    def _load_wrapper(self) -> tuple[Any, Any]:
+        """(wrapper DLL, DLL directory handle). Windows only; tests replace this method."""
+        import ctypes
+        import os
+
+        sdk = str(self.driver["sdk_dir"])
+        add_dll_directory = getattr(os, "add_dll_directory", None)
+        if add_dll_directory is None:
+            raise DriverError("the Blink SDK needs Windows (os.add_dll_directory)")
+        handle = add_dll_directory(sdk)
+        try:
+            dll = ctypes.CDLL(str(Path(sdk) / str(self.driver["wrapper_dll"])))
+        except OSError as exc:
+            handle.close()
+            raise DriverError(f"Blink wrapper cannot be loaded from {sdk}: {exc}") from exc
+        return dll, handle
+
+    @property
+    def _board(self) -> "Any":
+        import ctypes
+
+        return ctypes.c_uint(int(self.driver["board"]))
 
     def open(self) -> None:
-        check_lut_file(str(self.driver["lut_file"]), str(self.driver["lut_sha256"]))
-        raise _todo("SLM open (Create_SDK, geometry, Load_LUT_file)")
+        import ctypes
+
+        d = self.driver
+        lut = check_lut_file(str(d["lut_file"]), str(d["lut_sha256"]))
+        try:
+            lut_path = str(lut).encode("ascii")
+        except UnicodeEncodeError as exc:
+            raise DriverError(f"SLM LUT path {lut} is not ASCII") from exc
+        self.dll, self.dll_dir = self._load_wrapper()
+        self.dll.Get_last_error_message.restype = ctypes.c_char_p
+        self.dll.Create_SDK.restype = None
+        self.dll.Delete_SDK.restype = None
+        boards, constructed = ctypes.c_uint(0), ctypes.c_uint(0)
+        try:
+            self._create_sdk(boards, constructed)
+        except Exception as exc:  # e.g. an access violation inside the SDK (Oct 2026)
+            raise SlmSdkFailure(f"SLM Create_SDK raised {type(exc).__name__}: {exc}") from exc
+        self.created = True  # Create_SDK returned: Delete_SDK is due whatever follows
+        if not constructed.value:
+            raise SlmSdkFailure(f"SLM Create_SDK failed: {self._last_error()}")
+        self._check_geometry_and_load_lut(boards.value, lut, lut_path)
+
+    def _create_sdk(self, boards: Any, constructed: Any) -> None:
+        import ctypes
+
+        d = self.driver
+        self.dll.Create_SDK(
+            ctypes.c_uint(int(d["bit_depth"])),
+            ctypes.byref(boards),
+            ctypes.byref(constructed),
+            ctypes.c_uint(int(bool(d["nematic"]))),
+            ctypes.c_uint(int(bool(d["ram_write_enable"]))),
+            ctypes.c_uint(int(bool(d["use_gpu"]))),
+            ctypes.c_uint(int(d["max_transient_frames"])),
+            None,  # regional LUT: NULL
+        )
+
+    def _check_geometry_and_load_lut(self, boards: int, lut: Path, lut_path: bytes) -> None:
+        import ctypes
+
+        d = self.driver
+        if boards < int(d["board"]):
+            raise DriverError(f"SLM: {boards} board(s) found, board {d['board']} needed")
+        width = int(self.dll.Get_image_width(self._board))
+        height = int(self.dll.Get_image_height(self._board))
+        expected = (int(d["height_px"]), int(d["width_px"]))
+        if (height, width) != expected:
+            raise DriverError(
+                f"SLM reports {width} x {height} px, the registry expects "
+                f"{expected[1]} x {expected[0]}: wrong SLM or SDK configuration"
+            )
+        self.geometry = (height, width)
+        status = int(self.dll.Load_LUT_file(self._board, ctypes.c_char_p(lut_path)))
+        if status != 0:
+            raise DriverError(f"SLM Load_LUT_file({lut}) returned {status}: {self._last_error()}")
+
+    def _last_error(self) -> str:
+        try:
+            message = self.dll.Get_last_error_message()
+        except Exception as exc:  # the message is a courtesy; never hide the real failure
+            return f"(no SDK message: {type(exc).__name__})"
+        if isinstance(message, bytes):
+            return message.decode("ascii", errors="replace") or "(empty SDK message)"
+        return str(message)
 
     def shape(self) -> tuple[int, int]:
-        raise _todo("SLM geometry (Get_image_height / Get_image_width)")
+        if self.geometry is None:
+            raise DriverError("SLM is not open")
+        return self.geometry
 
     def show(self, mask: Any) -> None:
-        raise _todo("SLM show (Write_image, ImageWriteComplete)")
+        import ctypes
+
+        import numpy as np
+
+        d = self.driver
+        image = np.ascontiguousarray(mask)
+        if image.dtype != np.uint8 or tuple(image.shape) != self.shape():
+            raise DriverError(
+                f"SLM mask must be uint8 {self.shape()}, got {image.dtype} {image.shape}"
+            )
+        status = int(
+            self.dll.Write_image(
+                self._board,
+                image.ctypes.data_as(ctypes.POINTER(ctypes.c_ubyte)),
+                ctypes.c_uint(int(image.nbytes)),
+                ctypes.c_uint(int(d["wait_for_trigger"])),
+                ctypes.c_uint(int(d["flip"])),
+                ctypes.c_uint(int(d["refresh"])),
+                ctypes.c_uint(int(d["write_timeout_ms"])),
+            )
+        )
+        if status != 0:
+            raise DriverError(f"SLM Write_image returned {status}: {self._last_error()}")
+        status = int(
+            self.dll.ImageWriteComplete(
+                self._board, ctypes.c_uint(int(d["write_complete_timeout_ms"]))
+            )
+        )
+        if status != 0:
+            raise DriverError(f"SLM ImageWriteComplete returned {status}: {self._last_error()}")
+        self.sleep(float(d["settle_after_write_ms"]) / 1000.0)
 
     def close(self) -> None:
-        raise _todo("SLM close (Delete_SDK)")
+        """Delete_SDK if Create_SDK returned, then release the DLL directory."""
+        try:
+            if self.created:
+                self.created = False
+                self.dll.Delete_SDK()
+        finally:
+            handle, self.dll_dir = self.dll_dir, None
+            if handle is not None:
+                handle.close()
 
 
 class RealCamera:
