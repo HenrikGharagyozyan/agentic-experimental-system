@@ -125,7 +125,8 @@ def test_close_after_shuts_the_session_down(tmp_path: Path, plan_dir: PlanFactor
     result = run(plan_dir(), close_after=True)
     assert result["status"] == SUCCESS
     assert result["shutdown"]["reason"] == "end of run"
-    assert not run.bench.ch1_on and not run.bench.ch2_on
+    assert run.bench.calls("slm.")[-1] == "slm.close" and "camera.close" in run.bench.journal
+    assert run.bench.ch1_on and "generator.outputs_off" not in run.bench.journal  # question 34
 
 
 def test_a_read_only_plan_leaves_the_generator_outputs(

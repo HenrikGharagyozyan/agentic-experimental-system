@@ -15,9 +15,8 @@ an SDK failure is recovered only by a reboot (lab rule).
 Shutdown, every action tried even if another failed:
 1. generator, if this session opened it:
    - emergency (a step failed, Ctrl+C, an SLM failure): CH1 and CH2 OFF, both read back;
-   - normal end after commands that changed it (set_output / set_voltage): the same OFF,
-     until the lab answers question 34 (keep the cell's history between runs or not);
-   - normal end when it was only read: outputs untouched (reading never changes state);
+   - normal end: outputs untouched, whatever the plan did: CH1 stays on between series
+     and the cell keeps its history (lab answer to question 34, LAB_ANSWERS.md §8);
    then the connection is closed;
 2. camera: stop acquisition and close;
 3. SLM: Delete_SDK; if it fails, flag + operator notice;
@@ -87,34 +86,6 @@ class SlmThread:
             self.pool.shutdown(wait=not self.hung)
 
 
-class _TrackedGenerator:
-    """The session's generator: remembers whether any command may have changed its outputs."""
-
-    def __init__(self, device: Generator) -> None:
-        self.device = device
-        self.changed = False
-
-    def open(self) -> None:
-        self.device.open()
-
-    def status(self) -> Status:
-        return self.device.status()
-
-    def set_output(self, enabled: bool) -> None:
-        self.changed = True  # before the call: a failed command may still have reached it
-        self.device.set_output(enabled)
-
-    def set_voltage(self, amplitude_vpp: float, frequency_hz: float) -> None:
-        self.changed = True
-        self.device.set_voltage(amplitude_vpp, frequency_hz)
-
-    def outputs_off(self) -> Status:
-        return self.device.outputs_off()
-
-    def close(self) -> None:
-        self.device.close()
-
-
 class Session:
     def __init__(
         self,
@@ -132,7 +103,7 @@ class Session:
         self.closed = False
         self.slm: Optional[SlmThread] = None
         self.camera: Optional[Camera] = None
-        self.generator: Optional[_TrackedGenerator] = None
+        self.generator: Optional[Generator] = None
         self.laser: Optional[Laser] = None
 
     # --- SLM flag ---------------------------------------------------------------------------
@@ -207,7 +178,7 @@ class Session:
     def get_generator(self) -> Generator:
         self._check_open()
         if self.generator is None:
-            self.generator = _TrackedGenerator(self.factories.generator())
+            self.generator = self.factories.generator()  # kept even if open fails
             self.generator.open()
         return self.generator
 
@@ -224,8 +195,8 @@ class Session:
         """Bring every device this session touched to its safe state; never raises.
 
         ``emergency``: a step failed, Ctrl+C, an SLM failure - the generator's outputs go
-        OFF whatever happened before. A normal end leaves a generator that was only read
-        untouched.
+        OFF whatever happened before. A normal end leaves the generator's outputs as they
+        are (question 34: the cell keeps its history between series).
         """
         actions: dict[str, str] = {}
         notice: Optional[str] = None
@@ -242,13 +213,10 @@ class Session:
         if self.generator is not None:
             if emergency:
                 attempt("generator_outputs_off", self.generator.outputs_off)
-            elif self.generator.changed:
-                # TODO(later): lab question 34 decides whether a normal end keeps CH1 on.
-                if attempt("generator_outputs_off", self.generator.outputs_off):
-                    actions["generator_outputs_off"] += " (normal end after generator "
-                    actions["generator_outputs_off"] += "commands: rule until question 34)"
             else:
-                actions["generator_outputs_off"] = "not touched: only read in this session"
+                actions["generator_outputs_off"] = (
+                    "not touched: a normal end keeps the cell's state (question 34)"
+                )
             attempt("generator_closed", self.generator.close)
         else:
             actions["generator_outputs_off"] = "not opened in this session"
