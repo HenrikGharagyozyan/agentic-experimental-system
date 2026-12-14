@@ -130,6 +130,25 @@ devices:
           - {name: noise_repeats, kind: int, minimum: 5, maximum: 64, required: false, default: 8, description: "repeated frames of the best spin configuration used ONLY to estimate signal and noise (snr, signal_level); diagnostic only, does not average or improve the measurement or the optimisation"}
           - {name: seed, kind: int, minimum: 0, maximum: 1000000, required: false, default: 0}
 
+      - name: run_lab_ising
+        description: >-
+          Ising in the lab's formulation on the lab's SLM geometry: 16 spins = the 16 zones
+          of the lab's square-grid mask (spin +1 / -1 = code 0 / 128, phase 0 / pi), field
+          E = T x without a background, energy = minus the camera counts in one target
+          window. Needs the SLM grid_side 4. The optimizer only sees camera counts; a TM
+          calibration beforehand (lab_multistart) is compared with the true T afterwards.
+        parameters:
+          - {name: algorithm, kind: choice, choices: [batch_flip, simulated_annealing]}
+          - {name: n_iterations, kind: int, minimum: 10, maximum: 100000, description: "camera measurements per replica"}
+          - {name: target_window, kind: int, minimum: 0, maximum: 1023, required: false, default: 5, description: "camera detector window whose counts are maximised (index of the TM output); the lab will name its windows"}
+          - {name: n_replicas, kind: int, minimum: 1, maximum: 20, required: false, default: 1, description: "independent runs from different random starts"}
+          - {name: initial_batch_fraction, kind: float, minimum: 0.0, maximum: 0.5, required: false, default: 0.12, applies_to: {algorithm: [batch_flip]}, description: "initial fraction of spins flipped together"}
+          - {name: temperature_start, kind: float, minimum: 0.0001, maximum: 10.0, required: false, default: 0.5, applies_to: {algorithm: [simulated_annealing]}, description: "relative to the starting target intensity"}
+          - {name: temperature_end, kind: float, minimum: 0.0001, maximum: 10.0, required: false, default: 0.005, applies_to: {algorithm: [simulated_annealing]}}
+          - {name: auto_exposure, kind: bool, required: false, default: true, description: "halve exposure when the target saturates"}
+          - {name: noise_repeats, kind: int, minimum: 5, maximum: 64, required: false, default: 8, description: "repeated frames of the best spin configuration used ONLY to estimate signal and noise (snr, signal_level); diagnostic only"}
+          - {name: seed, kind: int, minimum: 0, maximum: 1000000, required: false, default: 0}
+
       - name: focus
         description: "Focus light on the target mode(s) using the calibrated transmission matrix, then measure the enhancement inputs."
         parameters:

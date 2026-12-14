@@ -18,23 +18,23 @@ METRICS: dict[str, MetricInfo] = {
     "energy": MetricInfo(
         "Ising energy H = -sum_{m in S} I_m of the best replica of the last optimization run "
         "(model units, from the reference transmission matrix).",
-        "run_ising_optimization",
+        "run_ising_optimization / run_lab_ising",
         "lower",
     ),
     "energy_min_exact": MetricInfo(
         "Exact ground-state energy by brute force (only for N <= 20 spins).",
-        "run_ising_optimization",
+        "run_ising_optimization / run_lab_ising",
         "-",
     ),
     "energy_gap": MetricInfo(
         "Relative gap (energy - energy_min_exact) / |energy_min_exact|; 0 = ground state "
         "reached (only for N <= 20).",
-        "run_ising_optimization",
+        "run_ising_optimization / run_lab_ising",
         "lower",
     ),
     "ground_state_overlap": MetricInfo(
         "|q| between the best replica and the exact ground state, in [0, 1] (N <= 20).",
-        "run_ising_optimization",
+        "run_ising_optimization / run_lab_ising",
         "higher",
     ),
     "magnetization": MetricInfo(
@@ -43,24 +43,71 @@ METRICS: dict[str, MetricInfo] = {
     "replica_overlap": MetricInfo(
         "Mean |q| = |(1/N) sum_i s_i^a s_i^b| over replica pairs, restricted to spins coupled "
         "to the targets (needs n_replicas >= 2), last optimization run.",
-        "run_ising_optimization",
+        "run_ising_optimization / run_lab_ising",
         "-",
     ),
     "replica_overlap_change": MetricInfo(
         "replica_overlap of the last optimization run minus that of the first run in the "
         "same iteration (needs >= 2 runs).",
-        "run_ising_optimization",
+        "run_ising_optimization / run_lab_ising",
         "-",
     ),
     "plateau_fraction": MetricInfo(
         "Fraction of replicas whose energy trajectory reached a plateau (converged), in [0, 1].",
-        "run_ising_optimization",
+        "run_ising_optimization / run_lab_ising",
         "higher",
     ),
     "target_signal": MetricInfo(
         "Best measured target intensity of the last optimization run (camera counts per ms).",
-        "run_ising_optimization",
+        "run_ising_optimization / run_lab_ising",
         "higher",
+    ),
+    "replicas_at_minimum_fraction": MetricInfo(
+        "Fraction of replicas whose final spins are the exact ground state up to +-sigma "
+        "(configuration match, not an energy threshold; N <= 20).",
+        "run_ising_optimization / run_lab_ising",
+        "higher",
+    ),
+    "steps_to_minimum": MetricInfo(
+        "Median, over the replicas that found the minimum, of the first camera evaluation at "
+        "which the best-so-far spins were the exact ground state (0 = the random start).",
+        "run_ising_optimization / run_lab_ising",
+        "lower",
+    ),
+    "fit_ground_same": MetricInfo(
+        "1 if the exact minimum by the calibrated T^ is the exact minimum by the true T at "
+        "calibration (up to +-sigma), else 0: TM fit error (simulation only).",
+        "run_lab_ising",
+        "higher",
+    ),
+    "fit_ground_overlap": MetricInfo(
+        "|q| between the exact minima by T^ and by the true T at calibration, in [0, 1].",
+        "run_lab_ising",
+        "higher",
+    ),
+    "fit_ground_gap": MetricInfo(
+        "Relative energy gap (true T at calibration) of the exact minimum by T^; 0 = the fit "
+        "finds the same minimum.",
+        "run_lab_ising",
+        "lower",
+    ),
+    "drift_ground_same": MetricInfo(
+        "1 if the exact minimum by the true T at calibration is still the exact minimum by "
+        "the true T at the end of the optimisation (up to +-sigma), else 0: cell drift "
+        "(simulation only).",
+        "run_lab_ising",
+        "higher",
+    ),
+    "drift_ground_overlap": MetricInfo(
+        "|q| between the exact minima by T at calibration and by T at optimisation, in [0, 1].",
+        "run_lab_ising",
+        "higher",
+    ),
+    "drift_ground_gap": MetricInfo(
+        "Relative energy gap (T at optimisation) of the exact minimum by T at calibration; "
+        "0 = the cell did not drift enough to move the minimum.",
+        "run_lab_ising",
+        "lower",
     ),
     "tm_correlation": MetricInfo(
         "Mean row correlation |<t_est, t_true>| / (|t_est||t_true|) of the retrieved "
