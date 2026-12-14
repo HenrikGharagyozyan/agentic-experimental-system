@@ -355,7 +355,9 @@ def _ising_from_step(step: Step, load: ArrayLoader) -> IsingData:
     replicas = load(array_ref(step, "ising_replicas")).astype(np.int8)
     trajectories = np.asarray(load(array_ref(step, "ising_trajectories")), dtype=np.float64)
     targets = [int(t) for t in load(array_ref(step, "ising_targets"))]
-    coupling = ising.coupling_matrix(load(array_ref(step, "tm_reference")), targets)
+    coupling = ising.coupling_matrix(
+        load(array_ref(step, "tm_reference")), targets, _weights(step, load)
+    )
     energies = ising.energy(coupling, replicas)
     best = int(np.argmin(energies))
     best_spins = replicas[best]
@@ -378,6 +380,75 @@ def _ising_from_step(step: Step, load: ArrayLoader) -> IsingData:
         best_spins=best_spins,
         ground_spins=ground,
         overlap=overlap,
+    )
+
+
+def _weights(step: Step, load: ArrayLoader) -> list[float] | None:
+    if "ising_weights" not in step:
+        return None
+    return [float(w) for w in load(array_ref(step, "ising_weights"))]
+
+
+# --- Ising in the lab's formulation (run_lab_ising) ------------------------------------------
+
+
+@dataclass(frozen=True)
+class LabIsingData:
+    """run_lab_ising: spins on the lab's mask zones, and the minima by T^, T_cal and T_opt."""
+
+    target_window: int
+    best_spins: SpinArray  # (16,) zone order, the replica with the lowest true energy
+    ground_spins: SpinArray  # (16,) exact ground state by T_opt, aligned to best_spins by +-
+    replicas_found: int  # replicas whose final spins are the ground state up to +-sigma
+    n_replicas: int
+    level_gap: float  # (E2 - E1) / |E1| by T_opt
+    frame_noise: float  # relative noise of one frame in the window, 1 / snr
+    coupling_opt: FloatArray  # J by the true T at the end of the optimisation
+    coupling_cal: FloatArray | None = None  # J by the true T at the calibration
+    coupling_estimate: FloatArray | None = None  # J by the calibrated T^
+    fit: ising.GroundComparison | None = None  # T^ vs T_cal
+    drift: ising.GroundComparison | None = None  # T_cal vs T_opt
+    level_gap_estimate: float | None = None  # by T^
+
+    @property
+    def found_best(self) -> bool:
+        return ising.same_up_to_flip(self.best_spins, self.ground_spins)
+
+
+def _lab_ising_from_step(step: Step, load: ArrayLoader) -> LabIsingData:
+    replicas = load(array_ref(step, "ising_replicas")).astype(np.int8)
+    targets = [int(t) for t in load(array_ref(step, "ising_targets"))]
+    weights = _weights(step, load)
+    j_opt = ising.coupling_matrix(load(array_ref(step, "tm_reference")), targets, weights)
+    energies = ising.energy(j_opt, replicas)
+    best = replicas[int(np.argmin(energies))]
+    _, ground = ising.exact_ground_state(j_opt)
+    if ising.overlap(best, ground) < 0:
+        ground = (-ground).astype(np.int8)
+    quality = signal_quality(
+        load(array_ref(step, "noise_frames")), load(array_ref(step, "noise_modes"))
+    )
+    data = LabIsingData(
+        target_window=targets[0],
+        best_spins=best,
+        ground_spins=ground,
+        replicas_found=sum(ising.same_up_to_flip(r, ground) for r in replicas),
+        n_replicas=len(replicas),
+        level_gap=ising.level_gap(j_opt),
+        frame_noise=1.0 / quality.snr,
+        coupling_opt=j_opt,
+    )
+    if "ising_tm_estimate" not in step or "ising_tm_calibration" not in step:
+        return data
+    j_est = ising.coupling_matrix(load(array_ref(step, "ising_tm_estimate")), targets, weights)
+    j_cal = ising.coupling_matrix(load(array_ref(step, "ising_tm_calibration")), targets, weights)
+    return dataclasses.replace(
+        data,
+        coupling_cal=j_cal,
+        coupling_estimate=j_est,
+        fit=ising.compare_ground_states(j_est, j_cal),
+        drift=ising.compare_ground_states(j_cal, j_opt),
+        level_gap_estimate=ising.level_gap(j_est),
     )
 
 
@@ -541,6 +612,7 @@ class IterationData:
     series: list[tuple[str, SeriesData]] = field(default_factory=list)
     stability: list[tuple[str, StabilityData]] = field(default_factory=list)
     ising: list[tuple[str, IsingData]] = field(default_factory=list)
+    lab_ising: list[tuple[str, LabIsingData]] = field(default_factory=list)
     registration: list[tuple[str, RegistrationData]] = field(default_factory=list)
     signal: SignalData | None = None
 
@@ -582,6 +654,8 @@ def iteration_data(record: IterationRecord, load: ArrayLoader) -> IterationData:
             data.stability.append((name, _stability_from_step(step, load)))
         if "ising_replicas" in step:
             data.ising.append((name, _ising_from_step(step, load)))
+            if "ising_weights" in step:  # run_lab_ising: the lab's mask zones
+                data.lab_ising.append((name, _lab_ising_from_step(step, load)))
         if "frame" in step:  # a camera capture
             reg = _registration_from_step(step, load)
             if reg is not None:

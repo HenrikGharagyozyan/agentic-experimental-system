@@ -74,6 +74,7 @@ def test_all_scenarios_load(settings: Settings) -> None:
         "lc_cell_qualification_dwell",
         "tm_voltage_sweep_hysteresis",
         "voltage_history_stability",
+        "lab_ising_twin",
     } <= names
     with pytest.raises(ScenarioError, match="known"):
         load_scenario(settings.scenarios_dir, "nope")

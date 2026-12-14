@@ -63,6 +63,29 @@ def test_trajectory_is_best_so_far_and_deterministic(optimizer: InnerOptimizer) 
     assert a.best_value == pytest.approx(objective(a.best_spins))
 
 
+@pytest.mark.parametrize("optimizer", [BatchFlipOptimizer(), SimulatedAnnealingOptimizer()])
+def test_history_of_the_best_configuration(optimizer: InnerOptimizer) -> None:
+    coupling, _ = _problem(2)
+    measured: list[SpinArray] = []
+
+    def objective(spins: SpinArray) -> float:
+        measured.append(spins.copy())
+        return float(-ising.energy(coupling, spins))
+
+    result = optimizer.run(objective, 16, 120, np.random.default_rng(3))
+    at, spins = result.improved_at, result.improved_spins
+    assert at[0] == 0 and np.all(np.diff(at) > 0) and len(at) == len(spins)
+    assert np.array_equal(spins[-1], result.best_spins)
+    assert result.best_evaluation == at[-1]
+    for evaluation, state in zip(at, spins, strict=True):
+        assert np.array_equal(measured[evaluation], state)  # measured exactly then
+        # the trajectory improves exactly at the recorded evaluations
+        if evaluation:
+            assert result.trajectory[evaluation] > result.trajectory[evaluation - 1]
+    steps = np.flatnonzero(np.diff(result.trajectory) > 0) + 1
+    assert steps.tolist() == at[1:].tolist()
+
+
 def test_batch_size_schedule() -> None:
     opt = BatchFlipOptimizer(initial_batch_fraction=0.12)
     sizes = [opt.batch_size(i, 1000, 256) for i in range(1000)]

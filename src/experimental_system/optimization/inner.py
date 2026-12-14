@@ -13,7 +13,7 @@ from typing import Protocol
 
 import numpy as np
 
-from experimental_system.scientific_core.types import FloatArray, SpinArray
+from experimental_system.scientific_core.types import FloatArray, IntArray, SpinArray
 
 Objective = Callable[[SpinArray], float]
 
@@ -25,6 +25,28 @@ class OptimizationResult:
     trajectory: FloatArray  # best-so-far objective after each evaluation (incl. the start)
     n_evaluations: int
     n_accepted: int
+    # Every change of the best-so-far configuration: the evaluation it was measured at
+    # (0 = the random start) and the spins. The last row is best_spins. Lets the caller
+    # find the first evaluation at which the best-so-far was a given state.
+    improved_at: IntArray
+    improved_spins: SpinArray
+
+    @property
+    def best_evaluation(self) -> int:
+        """Evaluation at which the final best configuration was measured."""
+        return int(self.improved_at[-1])
+
+
+class _History:
+    def __init__(self, spins: SpinArray) -> None:
+        self.at, self.spins = [0], [spins.copy()]
+
+    def add(self, evaluation: int, spins: SpinArray) -> None:
+        self.at.append(evaluation)
+        self.spins.append(spins.copy())
+
+    def arrays(self) -> tuple[IntArray, SpinArray]:
+        return np.asarray(self.at, dtype=np.int64), np.stack(self.spins).astype(np.int8)
 
 
 class InnerOptimizer(Protocol):
@@ -67,6 +89,7 @@ class BatchFlipOptimizer:
         current = objective(spins)
         trajectory = [current]
         accepted = 0
+        history = _History(spins)
         for it in range(n_iterations):
             k = self.batch_size(it, n_iterations, n_spins)
             idx = rng.choice(n_spins, size=k, replace=False)
@@ -76,13 +99,17 @@ class BatchFlipOptimizer:
             if value > current:
                 spins, current = candidate, value
                 accepted += 1
+                history.add(it + 1, spins)
             trajectory.append(current)
+        improved_at, improved_spins = history.arrays()
         return OptimizationResult(
             best_spins=spins,
             best_value=current,
             trajectory=np.asarray(trajectory, dtype=np.float64),
             n_evaluations=n_iterations + 1,
             n_accepted=accepted,
+            improved_at=improved_at,
+            improved_spins=improved_spins,
         )
 
 
@@ -107,6 +134,7 @@ class SimulatedAnnealingOptimizer:
         best_spins, best = spins.copy(), current
         trajectory = [best]
         accepted = 0
+        history = _History(spins)
         ratio = self.temperature_end / self.temperature_start
         for it in range(n_iterations):
             frac = it / max(1, n_iterations - 1)
@@ -121,13 +149,17 @@ class SimulatedAnnealingOptimizer:
                 accepted += 1
                 if current > best:
                     best_spins, best = spins.copy(), current
+                    history.add(it + 1, best_spins)
             trajectory.append(best)
+        improved_at, improved_spins = history.arrays()
         return OptimizationResult(
             best_spins=best_spins,
             best_value=best,
             trajectory=np.asarray(trajectory, dtype=np.float64),
             n_evaluations=n_iterations + 1,
             n_accepted=accepted,
+            improved_at=improved_at,
+            improved_spins=improved_spins,
         )
 
 

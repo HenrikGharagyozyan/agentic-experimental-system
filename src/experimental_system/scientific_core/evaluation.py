@@ -326,8 +326,13 @@ def _ising_values(step: dict[str, Measurement], load: ArrayLoader) -> dict[str, 
     replicas = load(array_ref(step, "ising_replicas")).astype(np.int8)
     trajectories = load(array_ref(step, "ising_trajectories"))
     targets = [int(t) for t in load(array_ref(step, "ising_targets"))]
+    weights = (
+        [float(w) for w in load(array_ref(step, "ising_weights"))]
+        if "ising_weights" in step
+        else None
+    )
     tm = load(array_ref(step, "tm_reference"))
-    coupling = ising.coupling_matrix(tm, targets)
+    coupling = ising.coupling_matrix(tm, targets, weights)
     energies = ising.energy(coupling, replicas)
     best = int(np.argmin(energies))
     out = {
@@ -342,7 +347,63 @@ def _ising_values(step: dict[str, Measurement], load: ArrayLoader) -> dict[str, 
         out["energy_min_exact"] = e_min
         out["energy_gap"] = ising.relative_energy_gap(out["energy"], e_min)
         out["ground_state_overlap"] = abs(ising.overlap(replicas[best], ground))
+        out["level_gap"] = ising.level_gap(coupling)
+        if "ising_improvements" in step:
+            out.update(
+                _replicas_at_minimum(replicas, ground, load(array_ref(step, "ising_improvements")))
+            )
+        if "ising_tm_estimate" in step and "ising_tm_calibration" in step:
+            out.update(_fit_and_drift(step, load, targets, weights, coupling))
+            estimate = load(array_ref(step, "ising_tm_estimate"))
+            out["level_gap_estimate"] = ising.level_gap(
+                ising.coupling_matrix(estimate, targets, weights)
+            )
     if replicas.shape[0] >= 2:
         roi = ising.region_of_interest(tm, targets)
         out["replica_overlap"] = float(ising.replica_overlaps(replicas, roi).mean())
+    return out
+
+
+def _replicas_at_minimum(
+    replicas: npt.NDArray[np.int8], ground: npt.NDArray[np.int8], improvements: npt.NDArray[Any]
+) -> dict[str, float]:
+    """A replica found the minimum if its final spins are the exact ground state up to
+    +-sigma (not by an energy threshold). Steps = the first evaluation at which its
+    best-so-far was that state (improvements rows: [replica, evaluation, spins...])."""
+    found = [ising.same_up_to_flip(r, ground) for r in replicas]
+    out = {"replicas_at_minimum_fraction": float(np.mean(found))}
+    steps = []
+    for index, hit in enumerate(found):
+        if not hit:
+            continue
+        rows = improvements[improvements[:, 0] == index]
+        first = next(
+            int(row[1]) for row in rows if ising.same_up_to_flip(row[2:].astype(np.int8), ground)
+        )
+        steps.append(first)
+    if steps:
+        out["steps_to_minimum"] = float(np.median(steps))
+    return out
+
+
+def _fit_and_drift(
+    step: dict[str, Measurement],
+    load: ArrayLoader,
+    targets: list[int],
+    weights: list[float] | None,
+    coupling_opt: npt.NDArray[np.float64],
+) -> dict[str, float]:
+    """Fit error: exact minimum of T^ vs that of T at calibration. Cell drift: T at
+    calibration vs T at optimisation. Same windows and weights as the optimisation."""
+    j_estimate = ising.coupling_matrix(load(array_ref(step, "ising_tm_estimate")), targets, weights)
+    j_cal = ising.coupling_matrix(load(array_ref(step, "ising_tm_calibration")), targets, weights)
+    out: dict[str, float] = {}
+    for name, model, reference in (
+        ("fit", j_estimate, j_cal),
+        ("drift", j_cal, coupling_opt),
+    ):
+        result = ising.compare_ground_states(model, reference)
+        out[f"{name}_ground_same"] = float(result.same)
+        out[f"{name}_ground_overlap"] = result.overlap
+        out[f"{name}_ground_gap"] = result.gap
     return out

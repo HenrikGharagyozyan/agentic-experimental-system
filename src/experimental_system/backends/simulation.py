@@ -47,7 +47,7 @@ from pydantic import Field
 
 from experimental_system.devices.registry import DeviceRegistry, operation_defaults, parameter_spec
 from experimental_system.devices.validator import SafetyValidator
-from experimental_system.optimization import make_optimizer
+from experimental_system.optimization import OptimizationResult, make_optimizer
 from experimental_system.schemas.common import Contract, ScalarValue, utc_now
 from experimental_system.schemas.devices import CommandParam, DeviceCommand
 from experimental_system.schemas.execution import (
@@ -57,7 +57,7 @@ from experimental_system.schemas.execution import (
     ExecutionStatus,
     Measurement,
 )
-from experimental_system.scientific_core import geometry, optics, transmission
+from experimental_system.scientific_core import geometry, optics, slm_masks, transmission
 from experimental_system.scientific_core import lcc_twin as lt
 from experimental_system.scientific_core import phase_retrieval as pr
 from experimental_system.scientific_core import tm_protocol as tp
@@ -116,6 +116,18 @@ class _Calibration:
     tm: ComplexArray
     grid_side: int
     setting: object  # medium setting at calibration time (see _medium_setting)
+    reference: ComplexArray  # true T when the calibration was stored (end of acquisition)
+
+
+@dataclass(frozen=True)
+class _SpinSearch:
+    """Replicas of one Ising optimisation (shared by the two Ising procedures)."""
+
+    results: list[OptimizationResult]
+    exposure: float
+    saturation: float  # fraction of evaluations with a saturated target
+    repeats: CountsArray  # noise frames of the best configuration
+    start_frames: int
 
 
 def load_lcc_params(path: Path) -> lt.LccTwinParams:
@@ -312,6 +324,7 @@ class SimulationBackend:
             ("sim_camera", "capture"): self._camera_capture,
             ("procedures", "calibrate_transmission_matrix"): self._calibrate,
             ("procedures", "run_ising_optimization"): self._run_ising,
+            ("procedures", "run_lab_ising"): self._run_lab_ising,
             ("procedures", "focus"): self._focus,
             ("procedures", "reset_cell"): self._reset_cell,
             ("procedures", "qualify_cell"): self._qualify_cell,
@@ -641,7 +654,10 @@ class SimulationBackend:
     ) -> _Output:
         """Store the calibration and report what both algorithm families share."""
         self._calibration = _Calibration(
-            tm=estimate, grid_side=self.grid_side, setting=self._medium_setting()
+            tm=estimate,
+            grid_side=self.grid_side,
+            setting=self._medium_setting(),
+            reference=self.true_tm(),
         )
         if self._cell is not None:
             extra = [
@@ -688,16 +704,111 @@ class SimulationBackend:
     def _run_ising(self, step: str, p: dict[str, ScalarValue]) -> _Output:
         n = self.grid_side**2
         targets = self._targets(p)
-        auto = bool(p["auto_exposure"])
-        state = {"exposure": self.exposure, "saturated": 0, "evaluations": 0}
         bias = np.zeros(n)
         if str(p["bias"]) == "calibrated_tm":
             cal = self._valid_calibration()
             bias = np.asarray(-np.angle(cal.tm[targets, :].sum(axis=0)), dtype=np.float64)
 
+        def phases_of(spins: SpinArray) -> FloatArray:
+            return np.asarray(optics.spins_to_phases(spins) + bias, dtype=np.float64)
+
+        search = self._spin_search(p, n, targets, phases_of)
+        out = self._spin_search_outputs(
+            step,
+            search,
+            targets,
+            # Effective T seen by the spins (phase bias folded in): J follows from it.
+            self.true_tm() * np.exp(1j * bias)[None, :],
+        )
+        if str(p["bias"]) == "calibrated_tm":
+            stale = self._valid_calibration().setting != self._medium_setting()
+            out.append(self._m(step, "procedures", "calibration_stale", float(stale)))
+        return _Output(out)
+
+    def _run_lab_ising(self, step: str, p: dict[str, ScalarValue]) -> _Output:
+        """Ising in the lab's formulation on the lab's SLM geometry (simulation).
+
+        16 spins = the 16 zones of the lab's square-grid mask (slm_masks), spin +1 / -1 =
+        code 0 / 128. Every evaluation builds the full 1152 x 1920 mask and the simulated SLM
+        reads the zone codes back from it, as the bench would display it. Zone k = input k
+        of T = macro-pixel k of the simulated 4 x 4 grid (geometry rows counted from the
+        bottom; the media depend only on distances). E = T x (no background b in the
+        model; worlds with b > 0 still add it to the light). The objective is the camera
+        count in ONE target window (weight 1); the optimizer never sees T.
+
+        Saved for the evaluation: T at the end of the optimisation (T_opt, the reference
+        for "found the minimum") and, if a calibration exists, its estimate T^ and the true
+        T at the end of that calibration (T_cal): fit error = T^ vs T_cal, cell drift =
+        T_cal vs T_opt.
+        """
+        if self.grid_side != slm_masks.GRID_SIDE:
+            raise ProcedureError(
+                f"run_lab_ising needs the lab's {slm_masks.GRID_SIDE}x{slm_masks.GRID_SIDE} "
+                f"zones: configure the SLM grid_side to {slm_masks.GRID_SIDE}"
+            )
+        modes = self._world.camera_grid_side**2
+        window = int(p["target_window"])
+        if not 0 <= window < modes:
+            raise ProcedureError(f"target_window {window} outside the {modes} camera windows")
+
+        def phases_of(spins: SpinArray) -> FloatArray:
+            mask = slm_masks.encode_mask(slm_masks.spins_to_codes(spins))
+            codes = slm_masks.decode_codes(mask)  # what the SLM shows, zone by zone
+            return codes.astype(np.float64) * (2 * np.pi / slm_masks.PHASE_LEVELS)
+
+        targets = [window]
+        search = self._spin_search(p, slm_masks.N_ZONES, targets, phases_of)
+        out = self._spin_search_outputs(step, search, targets, self.true_tm())
+        d, save = "procedures", self._store.save_array
+        out.append(
+            self._m(
+                step,
+                d,
+                "ising_weights",
+                1.0,
+                data_ref=save(f"{step}_ising_weights", np.ones(1, dtype=np.float64)),
+            )
+        )
+        cal = self._calibration
+        if cal is not None and cal.grid_side == self.grid_side:
+            out += [
+                self._m(
+                    step,
+                    d,
+                    "ising_tm_estimate",
+                    float(cal.tm.size),
+                    data_ref=save(f"{step}_ising_tm_estimate", cal.tm),
+                ),
+                self._m(
+                    step,
+                    d,
+                    "ising_tm_calibration",
+                    float(cal.reference.size),
+                    data_ref=save(f"{step}_ising_tm_calibration", cal.reference),
+                ),
+                self._m(
+                    step,
+                    d,
+                    "calibration_stale",
+                    float(cal.setting != self._medium_setting()),
+                ),
+            ]
+        return _Output(out)
+
+    def _spin_search(
+        self,
+        p: dict[str, ScalarValue],
+        n: int,
+        targets: list[int],
+        phases_of: Callable[[SpinArray], FloatArray],
+    ) -> "_SpinSearch":
+        """Replicas of the inner optimizer on measured target counts (shared helper)."""
+        auto = bool(p["auto_exposure"])
+        state = {"exposure": self.exposure, "saturated": 0, "evaluations": 0}
+
         def objective(spins: SpinArray) -> float:
             """Measured target counts per ms for one spin configuration (one frame)."""
-            phases = (optics.spins_to_phases(spins) + bias)[None, :]
+            phases = phases_of(spins)[None, :]
             while True:
                 frame = self._measure(phases, state["exposure"])[0]
                 hit = bool((frame[targets] >= _SATURATED).any())
@@ -716,79 +827,100 @@ class SimulationBackend:
             temperature_start=float(p["temperature_start"]),
             temperature_end=float(p["temperature_end"]),
         )
-        replicas, trajectories, best_values = [], [], []
-        for r in range(int(p["n_replicas"])):
-            result = optimizer.run(
+        results = [
+            optimizer.run(
                 objective, n, int(p["n_iterations"]), np.random.default_rng([int(p["seed"]), r])
             )
-            replicas.append(result.best_spins)
-            trajectories.append(result.trajectory)
-            best_values.append(result.best_value)
-        if max(float(t.max()) for t in trajectories) * state["exposure"] < _MIN_SIGNAL_COUNTS:
+            for r in range(int(p["n_replicas"]))
+        ]
+        if max(float(r.trajectory.max()) for r in results) * state["exposure"] < (
+            _MIN_SIGNAL_COUNTS
+        ):
             raise ProcedureError(
                 "no optical signal on the camera (laser emission off or power/exposure too low)"
             )
-        best = replicas[int(np.argmax(best_values))]
+        best = max(results, key=lambda r: r.best_value).best_spins
         repeats = self._measure(
-            np.repeat((optics.spins_to_phases(best) + bias)[None, :], int(p["noise_repeats"]), 0),
-            state["exposure"],
+            np.repeat(phases_of(best)[None, :], int(p["noise_repeats"]), 0), state["exposure"]
         )
-        d = "procedures"
-        store = self._store
+        return _SpinSearch(
+            results=results,
+            exposure=float(state["exposure"]),
+            saturation=state["saturated"] / max(1, state["evaluations"]),
+            repeats=repeats,
+            start_frames=start_frames,
+        )
+
+    def _spin_search_outputs(
+        self, step: str, search: "_SpinSearch", targets: list[int], reference: ComplexArray
+    ) -> list[Measurement]:
+        """Measurements both Ising procedures report; ``reference`` = the T behind J."""
+        n = int(search.results[0].best_spins.size)
+        d, save = "procedures", self._store.save_array
+        replicas = np.stack([r.best_spins for r in search.results])
+        trajectories = np.stack([r.trajectory for r in search.results])
+        # every improvement of every replica: [replica, evaluation, spins...]
+        improvements = np.concatenate(
+            [
+                np.column_stack(
+                    [np.full(len(r.improved_at), i), r.improved_at, r.improved_spins]
+                ).astype(np.int64)
+                for i, r in enumerate(search.results)
+            ]
+        )
         out = [
             self._m(
                 step,
                 d,
                 "ising_replicas",
-                float(n * len(replicas)),
-                data_ref=store.save_array(f"{step}_replicas", np.stack(replicas)),
+                float(replicas.size),
+                data_ref=save(f"{step}_replicas", replicas),
             ),
             self._m(
                 step,
                 d,
                 "ising_trajectories",
-                float(sum(len(t) for t in trajectories)),
-                data_ref=store.save_array(f"{step}_trajectories", np.stack(trajectories)),
+                float(trajectories.size),
+                data_ref=save(f"{step}_trajectories", trajectories),
+            ),
+            self._m(
+                step,
+                d,
+                "ising_improvements",
+                float(len(improvements)),
+                data_ref=save(f"{step}_improvements", improvements),
             ),
             self._m(
                 step,
                 d,
                 "ising_targets",
                 float(len(targets)),
-                data_ref=store.save_array(f"{step}_targets", np.asarray(targets, dtype=np.int64)),
+                data_ref=save(f"{step}_targets", np.asarray(targets, dtype=np.int64)),
             ),
             self._m(
                 step,
                 d,
                 "tm_reference",
                 float(n),
-                # Effective T seen by the spins (phase bias folded in): J follows from it.
-                data_ref=store.save_array(
-                    f"{step}_tm_reference", self.true_tm() * np.exp(1j * bias)[None, :]
-                ),
+                data_ref=save(f"{step}_tm_reference", reference),
             ),
             self._m(
                 step,
                 d,
                 "best_target_signal",
-                max(float(t[-1]) for t in trajectories),
+                max(float(r.trajectory[-1]) for r in search.results),
                 unit="counts/ms",
             ),
             self._m(step, d, "n_pixels", float(n)),
-            self._m(step, d, "exposure_used", float(state["exposure"]), unit="ms"),
-            self._m(
-                step, d, "saturation_fraction", state["saturated"] / max(1, state["evaluations"])
-            ),
-            *self._noise_measurements(step, repeats, targets),
-            self._m(step, d, "n_frames", float(self.frames - start_frames)),
+            self._m(step, d, "exposure_used", search.exposure, unit="ms"),
+            self._m(step, d, "saturation_fraction", search.saturation),
+            *self._noise_measurements(step, search.repeats, targets),
+            self._m(step, d, "n_frames", float(self.frames - search.start_frames)),
         ]
         ell = self.interaction_length
         if ell is not None:
             out.append(self._m(step, d, "sim_interaction_length", ell, unit="px"))
-        if str(p["bias"]) == "calibrated_tm":
-            stale = self._valid_calibration().setting != self._medium_setting()
-            out.append(self._m(step, d, "calibration_stale", float(stale)))
-        return _Output(out)
+        return out
 
     def _focus(self, step: str, p: dict[str, ScalarValue]) -> _Output:
         cal = self._valid_calibration()
@@ -961,7 +1093,10 @@ class SimulationBackend:
             for name, array in stacks.items()
         ]
         self._calibration = _Calibration(
-            tm=tms[-1].estimate, grid_side=self.grid_side, setting=self._medium_setting()
+            tm=tms[-1].estimate,
+            grid_side=self.grid_side,
+            setting=self._medium_setting(),
+            reference=self.true_tm(),
         )
         return [
             *out,

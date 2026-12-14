@@ -25,6 +25,7 @@ def test_procedures_are_a_virtual_device(sim_registry: YamlDeviceRegistry) -> No
     assert names == {
         "calibrate_transmission_matrix",
         "run_ising_optimization",
+        "run_lab_ising",
         "focus",
         "reset_cell",
         "qualify_cell",
