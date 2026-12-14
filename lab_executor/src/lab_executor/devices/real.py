@@ -20,8 +20,6 @@ from typing import Any, Optional
 from lab_executor.devices.base import DeviceFactories, Frame, SdkFailure, Status
 from lab_executor.limits import Registry
 
-DOC = "docs/lab/driver_interfaces.md"
-
 
 class DriverError(RuntimeError):
     """A device answered unexpectedly or failed a check; its state is unknown."""
@@ -50,10 +48,6 @@ def parse_number(text: str, what: str) -> float:
     if not _NUMBER.match(text):
         raise DriverError(f"{what}: expected a number, got {text!r}")
     return float(text)
-
-
-def _todo(what: str) -> NotImplementedError:
-    return NotImplementedError(f"{what}: real driver not written yet, see {DOC}")
 
 
 def check_lut_file(path: str, sha256: str) -> Path:
@@ -247,20 +241,193 @@ class RealSlm:
 
 
 class RealCamera:
+    """Alkeria Celera over alkusb3: software trigger, the operator's ROI/shutter/fps.
+
+    [audit] §1.2, §2 and [audit2] §1:
+    - open: ``alkusb3.celera_camera()`` and the serial number check. Nothing is written.
+      How the lab's scripts pick "index 0" is not in the audits: we do not select a
+      camera, we compare serial_number (open question, see the BENCH_CHECKLIST);
+    - status: reads only (serial number, ROI, shutter, fps, trigger, acquisition, counter);
+    - the first capture arms the camera exactly like the lab's start_software_camera:
+      acquisition must be idle; source = software (read back), burst length 1 if the camera
+      offers bursts, delay 0, enabled; acquire = True (read back); then source name and
+      enabled are read back together. Done once per session;
+    - capture: software_trigger, poll the frame counter and get_raw_data_ptr(sync=False)
+      every 1 ms up to 1.2 s; accept only counter +1 and a buffer of the ROI size; up to 3
+      attempts, between them acquire OFF, 120 ms, ON, 120 ms; triggers at least
+      max(38 ms, 1/fps + 5 ms) apart;
+    - close: acquire = False if we armed it; the SDK's dev.close() is not called (the lab's
+      wrapper does not call it either).
+    ROI, shutter, frame rate, gain are never written.
+    """
+
     def __init__(self, driver: dict[str, Any]) -> None:
         self.driver = driver
+        if driver["trigger"] != "software":
+            raise DriverError(f"camera: only the software trigger is supported, got {driver}")
+        self.sdk: Any = None
+        self.dev: Any = None
+        self.armed = False
+        self.shape = (0, 0)  # (rows, columns) of the ROI, read when armed
+        self.interval_s = 0.0
+        self.last_trigger: Optional[float] = None
+        self.sleep = time.sleep
+        self.clock = time.monotonic
 
     def open(self) -> None:
-        raise _todo("camera open (alkusb3, serial number check)")
+        self.sdk = _vendor("alkusb3")
+        self.dev = self.sdk.celera_camera()
+        serial = str(self.dev.serial_number)
+        if serial != self.driver["serial_number"]:
+            raise DriverError(
+                f"camera serial number {serial!r}, the registry expects "
+                f"{self.driver['serial_number']!r}: wrong camera, nothing was changed"
+            )
 
     def status(self) -> Status:
-        raise _todo("camera status")
+        dev = self.dev
+        trigger = dev.acquisition_start_trigger
+        burst = bool(dev.acquisition_burst_available)
+        status: Status = {
+            "serial_number": str(dev.serial_number),
+            "acquire": bool(dev.acquire),
+            "frames": _integer(dev.num_of_acquired_frames, "num_of_acquired_frames"),
+            "trigger_source": str(trigger.source.name),
+            "trigger_enabled": bool(trigger.enabled),
+            "trigger_delay": _integer(trigger.delay, "trigger delay"),
+            "burst_available": burst,
+            "roi_x": _integer(dev.image_start_x, "image_start_x"),
+            "roi_y": _integer(dev.image_start_y, "image_start_y"),
+            "roi_width": _integer(dev.image_size_x, "image_size_x"),
+            "roi_height": _integer(dev.image_size_y, "image_size_y"),
+            "shutter_ticks": _integer(dev.shutter, "shutter"),
+            "frame_rate_fps": float(dev.frame_rate),
+        }
+        if burst:
+            status["burst_length"] = _integer(dev.acquisition_burst_length, "burst length")
+        return status
 
     def capture(self) -> Frame:
-        raise _todo("camera capture (software trigger)")
+        import numpy as np
+
+        if not self.armed:
+            self._arm()
+        d = self.driver
+        attempts = int(d["capture_attempts"])
+        failures: list[str] = []
+        for attempt in range(attempts):
+            if attempt:
+                self._rearm()
+            data, counter, problem = self._one_attempt()
+            if data is not None:
+                image = np.frombuffer(data, dtype=np.uint8).reshape(self.shape).copy()
+                return Frame(image=image, counter=counter, t_mono=self.clock())
+            failures.append(problem)
+        raise DriverError(f"camera: no frame after {attempts} attempts: {'; '.join(failures)}")
 
     def close(self) -> None:
-        raise _todo("camera close")
+        if self.armed and self.dev is not None:
+            self.armed = False
+            self.dev.acquire = False
+        self.dev = None
+
+    def _arm(self) -> None:
+        d, dev = self.driver, self.dev
+        if bool(dev.acquire):
+            raise DriverError(
+                "camera is already acquiring before software-trigger startup: another "
+                "program holds it (LabGate node, labgate, platform_bridge?)"
+            )
+        software = self.sdk.trigger_source.software
+        trigger = dev.acquisition_start_trigger
+        trigger.source = software
+        if trigger.source != software:
+            raise DriverError(f"camera trigger source reads {trigger.source!r} after setting it")
+        if bool(dev.acquisition_burst_available):
+            dev.acquisition_burst_length = int(d["burst_length"])
+            length = _integer(dev.acquisition_burst_length, "burst length")
+            if length != int(d["burst_length"]):
+                raise DriverError(f"camera burst length reads {length} after setting it")
+        trigger.delay = int(d["trigger_delay"])
+        trigger.enabled = True
+        rows = _integer(dev.image_size_y, "image_size_y")
+        columns = _integer(dev.image_size_x, "image_size_x")
+        fps = float(dev.frame_rate)
+        if rows <= 0 or columns <= 0 or fps <= 0:
+            raise DriverError(f"camera ROI {columns}x{rows} px at {fps} fps cannot be captured")
+        self.shape = (rows, columns)
+        self.interval_s = max(
+            float(d["min_trigger_interval_ms"]) / 1000.0,
+            1.0 / fps + float(d["trigger_interval_margin_ms"]) / 1000.0,
+        )
+        self.armed = True  # from here on close() switches acquisition off
+        self._acquire(True)
+        source, enabled = str(trigger.source.name), bool(trigger.enabled)
+        if (source, enabled) != ("software", True):
+            raise DriverError(f"camera trigger reads source {source!r}, enabled {enabled}")
+
+    def _acquire(self, on: bool) -> None:
+        self.dev.acquire = on
+        if bool(self.dev.acquire) != on:
+            raise DriverError(f"camera acquire reads {not on} after setting it to {on}")
+
+    def _rearm(self) -> None:
+        pause = float(self.driver["rearm_pause_ms"]) / 1000.0
+        self._acquire(False)
+        self.sleep(pause)
+        self._acquire(True)
+        self.sleep(pause)
+
+    def _one_attempt(self) -> tuple[Optional[bytes], int, str]:
+        """(frame bytes, counter, "") or (None, counter, why it was rejected)."""
+        d, dev = self.driver, self.dev
+        if self.last_trigger is not None:
+            wait = self.last_trigger + self.interval_s - self.clock()
+            if wait > 0:
+                self.sleep(wait)
+        before = _integer(dev.num_of_acquired_frames, "num_of_acquired_frames")
+        dev.software_trigger()
+        self.last_trigger = self.clock()
+        deadline = self.last_trigger + float(d["frame_timeout_s"])
+        poll = float(d["poll_interval_ms"]) / 1000.0
+        while True:
+            counter = _integer(dev.num_of_acquired_frames, "num_of_acquired_frames")
+            if counter != before:
+                if counter != before + 1:
+                    return None, counter, f"frame counter jumped {before} -> {counter}"
+                buffer = dev.get_raw_data_ptr(sync=False)
+                if buffer is not None:
+                    data = bytes(buffer.to_bytes())
+                    rows, columns = self.shape
+                    if len(data) != rows * columns:
+                        return (
+                            None,
+                            counter,
+                            (
+                                f"{len(data)} bytes, the ROI {columns}x{rows} px needs "
+                                f"{rows * columns}"
+                            ),
+                        )
+                    return data, counter, ""
+            if self.clock() >= deadline:
+                return (
+                    None,
+                    counter,
+                    (f"no frame within {d['frame_timeout_s']} s (counter {before} -> {counter})"),
+                )
+            self.sleep(poll)
+
+
+def _integer(value: Any, what: str) -> int:
+    """An SDK integer property; anything else (a method, a string, a bool) is an error."""
+    if not isinstance(value, (bool, str)):
+        try:
+            number = int(value)
+            if number == value:
+                return number
+        except (TypeError, ValueError):
+            pass
+    raise DriverError(f"camera {what}: expected an integer, got {value!r}")
 
 
 class RealGenerator:

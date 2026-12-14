@@ -1,4 +1,4 @@
-"""Device interfaces: fakes record every call; real drivers are stubs with real checks."""
+"""Device interfaces: fakes record every call; real drivers import nothing until opened."""
 
 import hashlib
 import sys
@@ -10,7 +10,6 @@ import pytest
 from lab_executor.devices.base import Camera, Generator, Laser, Slm
 from lab_executor.devices.fake import FakeBench
 from lab_executor.devices.real import (
-    DOC,
     DriverError,
     RealSlm,
     check_idn,
@@ -53,11 +52,9 @@ def test_fake_failures_are_injected() -> None:
     assert bench.calls("slm.") == ["slm.close"]
 
 
-def test_real_drivers_are_stubs_pointing_to_the_interface_doc() -> None:
-    factories = real_factories(load_registry())  # creating a driver opens nothing
-    with pytest.raises(NotImplementedError, match=DOC):
-        factories.camera().open()
-    factories.laser(), factories.generator()  # real drivers: creating them imports nothing
+def test_creating_real_drivers_imports_and_opens_nothing() -> None:
+    factories = real_factories(load_registry())
+    factories.slm(), factories.camera(), factories.laser(), factories.generator()
     assert not {"pyvisa", "serial", "alkusb3"} & set(sys.modules)
 
 
