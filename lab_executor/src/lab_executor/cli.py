@@ -2,6 +2,10 @@
 
     python -m lab_executor run PLAN_DIR [--dry-run] [--devices real|fake]
     python -m lab_executor serve QUEUE_DIR [--devices real|fake] [--poll S]
+    python -m lab_executor doctor
+
+``doctor`` checks the PC (Python, packages, SDK files, VISA and COM lists, registry,
+state folder) and opens no device.
 
 ``run`` opens a session for one plan and closes it at the end. ``serve`` keeps one session
 (one SLM SDK session) across batches: the experimental system puts each batch into the
@@ -26,6 +30,7 @@ from typing import Callable, Optional, TextIO
 
 from lab_executor import __version__
 from lab_executor.devices.base import DeviceFactories
+from lab_executor.doctor import print_table, run_checks
 from lab_executor.fsutil import write_json_atomic
 from lab_executor.limits import DEFAULT_REGISTRY, Registry, RegistryFileError, load_registry
 from lab_executor.lock import ExecutorLock, LockBusy
@@ -58,6 +63,7 @@ EXIT_DECLINED = 4  # the operator did not confirm: no device touched
 EXIT_SETUP = 5  # cannot start: registry file, lock, no terminal for real devices
 EXIT_SLM_REBOOT = 6  # the SLM needs a PC reboot (flag written): see the README
 EXIT_INTERRUPTED = 130  # Ctrl+C
+EXIT_DOCTOR_FAILED = 1  # doctor: some check failed (see the table)
 
 _STATUS_EXIT = {
     SUCCESS: EXIT_OK,
@@ -105,7 +111,22 @@ def _parser() -> argparse.ArgumentParser:
     serve.add_argument("queue_dir", type=Path)
     serve.add_argument("--poll", type=float, default=0.5, help="seconds between queue checks")
     common(serve)
+    doctor = commands.add_parser("doctor", help="check this PC; opens no device")
+    doctor.add_argument("--registry", type=Path, default=DEFAULT_REGISTRY)
+    doctor.add_argument("--state-dir", type=Path, default=DEFAULT_STATE_DIR)
     return parser
+
+
+def _doctor(args: argparse.Namespace, out: TextIO) -> int:
+    registry: Optional[Registry] = None
+    error: Optional[str] = None
+    try:
+        registry = load_registry(args.registry)
+    except RegistryFileError as exc:
+        error = str(exc)
+    results = run_checks(registry, error, args.state_dir)
+    print_table(results, out)
+    return EXIT_OK if all(r.ok for r in results) else EXIT_DOCTOR_FAILED
 
 
 def _slm_reboot_needed(session: Session) -> bool:
@@ -264,6 +285,8 @@ def main(
     args = _parser().parse_args(argv)
     stdin = stdin if stdin is not None else sys.stdin
     out = out if out is not None else sys.stdout
+    if args.command == "doctor":  # no registry needed, no lock, no session, no device
+        return _doctor(args, out)
 
     def read(prompt: str) -> str:
         out.write(prompt)
