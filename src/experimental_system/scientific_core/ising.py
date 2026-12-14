@@ -13,11 +13,12 @@ Without b, H(sigma) = H(-sigma): ground states come in pairs +-sigma.
 (The sign convention follows the self-consistent form; see docs/DEVLOG.md.)
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from itertools import combinations
 
 import numpy as np
+import numpy.typing as npt
 
 from experimental_system.scientific_core.optics import intensity, propagate
 from experimental_system.scientific_core.types import ComplexArray, FloatArray, SpinArray
@@ -69,29 +70,50 @@ def energy(coupling: FloatArray, spins: SpinArray) -> FloatArray:
     return np.asarray(-np.einsum("...i,ij,...j->...", s, coupling, s), dtype=np.float64)
 
 
+def _energy_chunks(
+    coupling: FloatArray, chunk: int
+) -> "Iterator[tuple[FloatArray, npt.NDArray[np.int64]]]":
+    """Energies of all 2^(N-1) configurations with sigma_0 = +1, in vectorised chunks."""
+    n = coupling.shape[0]
+    if n > MAX_EXACT_SPINS:
+        raise ValueError(f"exact enumeration is limited to N <= {MAX_EXACT_SPINS}, got {n}")
+    total = 1 << (n - 1)
+    bits = np.arange(n - 1, dtype=np.int64)
+    for start in range(0, total, chunk):
+        codes = np.arange(start, min(start + chunk, total), dtype=np.int64)
+        rest = 1 - 2 * ((codes[:, None] >> bits[None, :]) & 1)
+        spins = np.concatenate([np.ones((len(codes), 1), dtype=np.int64), rest], axis=1)
+        yield energy(coupling, spins.astype(np.int8)), spins
+
+
 def exact_ground_state(coupling: FloatArray, chunk: int = 1 << 15) -> tuple[float, SpinArray]:
     """Brute-force minimum of H over all 2^N configurations (N <= 20).
 
     Uses the global-flip symmetry H(sigma) = H(-sigma): sigma_0 is fixed to +1, so only
     2^(N-1) configurations are evaluated, in vectorised chunks.
     """
-    n = coupling.shape[0]
-    if n > MAX_EXACT_SPINS:
-        raise ValueError(f"exact enumeration is limited to N <= {MAX_EXACT_SPINS}, got {n}")
-    total = 1 << (n - 1)
-    bits = np.arange(n - 1, dtype=np.int64)
     best_energy = np.inf
-    best = np.ones(n, dtype=np.int8)
-    for start in range(0, total, chunk):
-        codes = np.arange(start, min(start + chunk, total), dtype=np.int64)
-        rest = 1 - 2 * ((codes[:, None] >> bits[None, :]) & 1)
-        spins = np.concatenate([np.ones((len(codes), 1), dtype=np.int64), rest], axis=1)
-        energies = energy(coupling, spins.astype(np.int8))
+    best = np.ones(coupling.shape[0], dtype=np.int8)
+    for energies, spins in _energy_chunks(coupling, chunk):
         k = int(np.argmin(energies))
         if energies[k] < best_energy:
             best_energy = float(energies[k])
             best = spins[k].astype(np.int8)
     return best_energy, best
+
+
+def level_gap(coupling: FloatArray, chunk: int = 1 << 15) -> float:
+    """Relative gap (E2 - E1) / |E1| between the ground level and the next one (N <= 20).
+
+    E2 is the lowest energy of a configuration other than +-sigma_ground (the pair is one
+    level without b). A small gap means a near-degenerate minimum: a measurement must
+    resolve intensities that close to tell the two states apart.
+    """
+    lowest = np.full(2, np.inf)
+    for energies, _ in _energy_chunks(coupling, chunk):
+        two = np.partition(energies, 1)[:2] if len(energies) > 1 else energies
+        lowest = np.sort(np.concatenate([lowest, two]))[:2]
+    return relative_energy_gap(float(lowest[1]), float(lowest[0]))
 
 
 def same_up_to_flip(a: SpinArray, b: SpinArray) -> bool:

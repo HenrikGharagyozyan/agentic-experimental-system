@@ -347,12 +347,17 @@ def _ising_values(step: dict[str, Measurement], load: ArrayLoader) -> dict[str, 
         out["energy_min_exact"] = e_min
         out["energy_gap"] = ising.relative_energy_gap(out["energy"], e_min)
         out["ground_state_overlap"] = abs(ising.overlap(replicas[best], ground))
+        out["level_gap"] = ising.level_gap(coupling)
         if "ising_improvements" in step:
             out.update(
                 _replicas_at_minimum(replicas, ground, load(array_ref(step, "ising_improvements")))
             )
         if "ising_tm_estimate" in step and "ising_tm_calibration" in step:
             out.update(_fit_and_drift(step, load, targets, weights, coupling))
+            estimate = load(array_ref(step, "ising_tm_estimate"))
+            out["level_gap_estimate"] = ising.level_gap(
+                ising.coupling_matrix(estimate, targets, weights)
+            )
     if replicas.shape[0] >= 2:
         roi = ising.region_of_interest(tm, targets)
         out["replica_overlap"] = float(ising.replica_overlaps(replicas, roi).mean())

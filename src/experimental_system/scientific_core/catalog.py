@@ -62,6 +62,19 @@ METRICS: dict[str, MetricInfo] = {
         "run_ising_optimization / run_lab_ising",
         "higher",
     ),
+    "level_gap": MetricInfo(
+        "Relative gap (E2 - E1) / |E1| between the exact ground level (the pair +-sigma) and "
+        "the next level, by the reference T at optimisation (N <= 20). Smaller than the "
+        "camera's relative noise = the two states cannot be told apart in one frame.",
+        "run_ising_optimization / run_lab_ising",
+        "-",
+    ),
+    "level_gap_estimate": MetricInfo(
+        "level_gap computed from the calibrated T^ instead of the true T: the number the "
+        "bench can know before the optimisation.",
+        "run_lab_ising",
+        "-",
+    ),
     "replicas_at_minimum_fraction": MetricInfo(
         "Fraction of replicas whose final spins are the exact ground state up to +-sigma "
         "(configuration match, not an energy threshold; N <= 20).",

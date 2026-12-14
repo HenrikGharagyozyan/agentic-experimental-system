@@ -78,3 +78,11 @@ def test_compare_ground_states_other_model() -> None:
         abs(ising.overlap(result.model_spins, result.reference_spins))
     )
     assert ising.overlap(result.model_spins, result.reference_spins) >= 0  # aligned by +-
+
+
+def test_level_gap_is_the_second_level_above_the_ground_pair() -> None:
+    coupling = ising.coupling_matrix(_tm(10), [5])
+    energies = np.unique(np.round(ising.energy(coupling, _all_spins(16)), 9))  # levels
+    expected = (energies[1] - energies[0]) / abs(energies[0])
+    assert ising.level_gap(coupling) == pytest.approx(expected)
+    assert ising.level_gap(coupling, chunk=1000) == pytest.approx(expected)  # across chunks

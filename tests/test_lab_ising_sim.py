@@ -121,6 +121,8 @@ def test_quiet_twin_finds_the_exact_minimum(
     assert 0 <= values["steps_to_minimum"] <= 200
     assert values["fit_ground_same"] == 1.0 and values["fit_ground_gap"] == pytest.approx(0.0)
     assert values["drift_ground_same"] == 1.0 and values["drift_ground_overlap"] == 1.0
+    # both computed; they need not agree: a gap below the fit's error is not resolved by T^
+    assert values["level_gap"] > 0 and values["level_gap_estimate"] > 0
     step = _step(result)
     assert step["calibration_stale"].value == 0.0
     weights = store.load_array(step["ising_weights"].data_ref or "")
