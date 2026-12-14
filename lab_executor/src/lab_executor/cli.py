@@ -3,9 +3,11 @@
     python -m lab_executor run PLAN_DIR [--dry-run] [--devices real|fake]
     python -m lab_executor serve QUEUE_DIR [--devices real|fake] [--poll S]
     python -m lab_executor doctor
+    python -m lab_executor check generator|laser|camera|frame|slm|mask|floor [--dry-run]
 
 ``doctor`` checks the PC (Python, packages, SDK files, VISA and COM lists, registry,
-state folder) and opens no device.
+state folder) and opens no device. ``check`` writes one small plan for a step-by-step
+bench check (checks.py) into ``<state>/checks/`` and runs it exactly like ``run``.
 
 ``run`` opens a session for one plan and closes it at the end. ``serve`` keeps one session
 (one SLM SDK session) across batches: the experimental system puts each batch into the
@@ -29,6 +31,7 @@ from pathlib import Path
 from typing import Callable, Optional, TextIO
 
 from lab_executor import __version__
+from lab_executor.checks import CHECKS, write_check_plan
 from lab_executor.devices.base import DeviceFactories
 from lab_executor.doctor import print_table, run_checks
 from lab_executor.fsutil import write_json_atomic
@@ -111,6 +114,10 @@ def _parser() -> argparse.ArgumentParser:
     serve.add_argument("queue_dir", type=Path)
     serve.add_argument("--poll", type=float, default=0.5, help="seconds between queue checks")
     common(serve)
+    check = commands.add_parser("check", help="one small plan for a bench check, run like run")
+    check.add_argument("what", choices=CHECKS)
+    check.add_argument("--dry-run", action="store_true", help="print the commands, touch nothing")
+    common(check)
     doctor = commands.add_parser("doctor", help="check this PC; opens no device")
     doctor.add_argument("--registry", type=Path, default=DEFAULT_REGISTRY)
     doctor.add_argument("--state-dir", type=Path, default=DEFAULT_STATE_DIR)
@@ -314,9 +321,12 @@ def main(
     session = Session(
         make_factories(args.devices, registry), args.state_dir, out, slm_open_timeout_s=open_timeout
     )
+    if args.command == "check":
+        args.plan_dir = write_check_plan(args.what, registry, args.state_dir)
+        out.write(f"План проверки «{args.what}»: {args.plan_dir}\n")
     try:
         with ExecutorLock(args.state_dir):
-            if args.command == "run":
+            if args.command in ("run", "check"):
                 code = _run(args, session, registry, read, out, sleep)
             else:
                 code = _serve(args, session, registry, read, out, sleep)
