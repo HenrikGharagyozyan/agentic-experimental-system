@@ -17,12 +17,12 @@ def test_example_plan_reads() -> None:
     assert [s.index for s in plan.steps] == [0, 1, 2, 3, 4]
     voltage = plan.steps[1]
     assert voltage.parameters["amplitude"] == Param(3.0, "Vpp")
-    assert plan.steps[0].parameters["enabled"] == Param(False, None)
+    assert plan.steps[0].parameters["dwell"] == Param(120.0, "s")
     assert plan.steps[2].arrays == {"mask": "masks/0002.npy"}
     assert plan.array("masks/0002.npy").dtype == np.uint8
     assert plan.detectors is not None and plan.detectors.half_window_px == 1.5
     assert plan.array(plan.detectors.centres).shape == (16, 2)
-    assert "set_voltage(amplitude=3.0 Vpp" in voltage.describe()
+    assert "go_to_voltage(amplitude=3.0 Vpp" in voltage.describe()
 
 
 def _with_step(change: dict[str, Any], position: int = 1) -> list[dict[str, Any]]:

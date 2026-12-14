@@ -13,6 +13,7 @@
           "parity": "N",
           "port": "COM1",
           "prompt": ">",
+          "prompt_line": "Viper V-5>",
           "stop_bits": 1,
           "timeout_s": 3.0
         },
@@ -53,8 +54,14 @@
         "kind": "slm",
         "operations": [
           {
-            "description": "Display one phase mask. The mask is a uint8 array file attached to the plan step, not a parameter.",
+            "description": "Display one phase mask. The mask is a uint8 array file attached to the plan step, not a parameter; codes 0-255 are phases 0-2pi ([answers] §8).",
             "name": "show_mask",
+            "parameters": [],
+            "read_only": false
+          },
+          {
+            "description": "Bench check without a mask: open the SDK session (LUT hash, Create_SDK, geometry compared with the registry, the registry's LUT loaded) and report the geometry; the session closes it (Delete_SDK). Writes no image. Not read-only: opening the SDK and loading the LUT act on the SLM, so the operator confirms it.",
+            "name": "open_check",
             "parameters": [],
             "read_only": false
           }
@@ -64,10 +71,17 @@
         "description": "Mono camera (Alkeria Celera, alkusb3). Exposure, ROI, frame rate and gain are not set by our system: their limits are unknown ([audit] §2), the operator configures the camera and we only capture with a software trigger.",
         "device_id": "lab_camera",
         "driver": {
+          "burst_length": 1,
+          "camera_index": 0,
           "capture_attempts": 3,
           "frame_timeout_s": 1.2,
+          "min_trigger_interval_ms": 38,
+          "poll_interval_ms": 1,
+          "rearm_pause_ms": 120,
           "serial_number": "A0805E3B",
-          "trigger": "software"
+          "trigger": "software",
+          "trigger_delay": 0,
+          "trigger_interval_margin_ms": 5
         },
         "kind": "camera",
         "operations": [
@@ -86,16 +100,22 @@
         ]
       },
       {
-        "description": "Function generator driving the liquid-crystal cell (RIGOL DG812, CH1, sine). OFF means the CH1 output is switched off, not 0.1 Vpp and not a disconnected cell ([answers] §4); in the lab's code zero volts is CH1 OFF ([audit] §1.3), so 0 Vpp is set_output(enabled=false), not set_voltage. Amplifier, real load and the voltage at the cell are unknown ([audit] §1.3). Cell reset by the lab: OFF 2 min -> voltage -> wait 2 min ([answers] §4). On an error or Ctrl+C the executor switches CH1 and CH2 off and reads both back.",
+        "description": "Function generator driving the liquid-crystal cell (RIGOL DG812, CH1, sine, fixed 7 kHz). An amplifier x25 sits between the generator and the cell: 0-12 Vpp at the generator is 0-300 V at the cell ([answers] §8); every command is in generator Vpp. OFF means the CH1 output is switched off, not 0.1 Vpp and not a disconnected cell ([answers] §4): output_off. The voltage changes only by go_to_voltage, which follows the lab's rule ([answers] §8): from OFF or upwards directly; downwards through CH1 OFF 60 s and 0.01 Vpp 30 s first. The cell is stable at any voltage after the dwell ([answers] §8). A normal end of a session leaves CH1 as it is (question 34); an error or Ctrl+C switches CH1 and CH2 off and reads both back.",
         "device_id": "lab_generator",
         "driver": {
           "amplitude_unit": "VPP",
           "channel": 1,
           "function": "SIN",
           "load": "INF",
+          "load_hiz_readback_ohm": 9.9e+37,
+          "lowering_floor_s": 30.0,
+          "lowering_floor_vpp": 0.01,
+          "lowering_off_s": 60.0,
           "model": "DG812",
+          "modulation_modes": "BURS,SWE,AM,ASK,FM,FSK,PM,PSK,PWM,VOLT:COUP",
           "offset_v": 0.0,
           "readback_tolerance_hz": 1.0,
+          "readback_tolerance_offset_v": 0.001,
           "readback_tolerance_vpp": 0.002,
           "serial_number": "DG8A265103083",
           "visa_resource": "USB0::0x1AB1::0x0643::DG8A265103083::INSTR",
@@ -110,26 +130,14 @@
             "read_only": true
           },
           {
-            "description": "Switch the CH1 output on or off, then wait dwell seconds.",
-            "name": "set_output",
+            "description": "Switch the CH1 output off (read back), then wait dwell seconds.",
+            "name": "output_off",
             "parameters": [
               {
                 "applies_to": {},
                 "choices": null,
-                "default": null,
-                "description": "",
-                "kind": "bool",
-                "maximum": null,
-                "minimum": null,
-                "name": "enabled",
-                "required": true,
-                "unit": null
-              },
-              {
-                "applies_to": {},
-                "choices": null,
                 "default": 0.0,
-                "description": "wait after switching (settling of the cell)",
+                "description": "wait after switching off (settling of the cell)",
                 "kind": "float",
                 "maximum": 3600.0,
                 "minimum": 0.0,
@@ -141,8 +149,8 @@
             "read_only": false
           },
           {
-            "description": "Set the CH1 sine amplitude and frequency, switch the output on and wait dwell seconds before anything else is measured.",
-            "name": "set_voltage",
+            "description": "Bring CH1 to the amplitude by the lab's rule, from the generator's readback: if the output is off or the amplitude is higher, set it (CH1 ON) and wait dwell; if it is lower, CH1 OFF 60 s -> 0.01 Vpp 30 s -> the amplitude -> wait dwell; if it is already there, nothing is sent and nothing is waited.",
+            "name": "go_to_voltage",
             "parameters": [
               {
                 "applies_to": {},
@@ -162,8 +170,8 @@
                 "default": 7000.0,
                 "description": "",
                 "kind": "float",
-                "maximum": 20000.0,
-                "minimum": 1000.0,
+                "maximum": 7000.0,
+                "minimum": 7000.0,
                 "name": "frequency",
                 "required": false,
                 "unit": "Hz"

@@ -44,7 +44,12 @@ def test_crlf_checkout_has_the_same_hash(tmp_path: Path, registry: Registry) -> 
 def test_example_plan_is_allowed(registry: Registry) -> None:
     plan = load_plan(EXAMPLE_PLAN)
     assert check_plan(registry, plan) == []
-    assert registry.resolved(plan.steps[0]) == {"enabled": False, "dwell": 120.0}
+    assert registry.resolved(plan.steps[0]) == {"dwell": 120.0}
+    assert registry.resolved(plan.steps[1]) == {
+        "amplitude": 3.0,
+        "frequency": 7000.0,
+        "dwell": 120.0,
+    }
     assert [registry.is_read_only(s) for s in plan.steps] == [False, False, False, False, True]
 
 
@@ -82,7 +87,19 @@ def _amplitude(value: Any, unit: Any = "Vpp") -> dict[str, Any]:
             },
             "frequency: 25000.0 is outside",
         ),
-        (0, {"parameters": {"enabled": {"value": 0, "unit": None}}}, "expected true/false"),
+        (0, {"parameters": {"dwell": {"value": True, "unit": "s"}}}, "expected a number"),
+        (
+            1,
+            {
+                "parameters": {
+                    **_amplitude(3.0)["parameters"],
+                    "frequency": {"value": 7001.0, "unit": "Hz"},
+                }
+            },
+            "outside the allowed range [7000.0, 7000.0] Hz",
+        ),
+        (0, {"operation": "set_output"}, "has no operation 'set_output'"),
+        (1, {"operation": "set_voltage"}, "has no operation 'set_voltage'"),
         (4, {"operation": "set_power", "parameters": {}}, "has no operation 'set_power'"),
         (4, {"device_id": "lab_shutter"}, "unknown device 'lab_shutter'"),
         (2, {"arrays": {}}, "needs array files ['mask'], got []"),

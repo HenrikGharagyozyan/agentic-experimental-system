@@ -14,6 +14,12 @@ from typing import Any, Callable, Protocol, Union
 Status = dict[str, Union[bool, int, float, str]]
 
 
+class SdkFailure(RuntimeError):
+    """A vendor SDK failed inside its own call (Create_SDK crashed or refused). For the SLM
+    the lab's rule applies: recovered only by rebooting the PC, so the session raises the
+    slm_needs_reboot flag. Problems found before the SDK is entered are not this."""
+
+
 @dataclass(frozen=True)
 class Frame:
     image: "Any"  # numpy uint8 array (rows, columns): the camera's current ROI
@@ -48,9 +54,14 @@ class Camera(Protocol):
 
 
 class Generator(Protocol):
+    """Driver primitives. Plans never call them directly: the voltage changes only through
+    voltage.go_to_voltage (the lab's rule), the output goes off through output_off."""
+
     def open(self) -> None: ...
 
-    def status(self) -> Status: ...
+    def status(self) -> Status:
+        """Readback; changes nothing. Always has ch1_on, ch2_on (bool), amplitude_vpp and
+        frequency_hz (CH1, float): the voltage rule chooses its branch from them."""
 
     def set_output(self, enabled: bool) -> None:
         """Switch CH1 on or off and read it back."""

@@ -24,6 +24,7 @@ Registry. Подробности — в [docs/ARCHITECTURE.md](docs/ARCHITECTURE
 ## Быстрый старт
 
 Требования: Python 3.12+, [uv](https://docs.astral.sh/uv/). Все команды — из корня репозитория.
+Лабораторный ПК без uv: [docs/INSTALL_LAB_PC.md](docs/INSTALL_LAB_PC.md).
 
 ```bash
 uv sync                      # окружение и зависимости

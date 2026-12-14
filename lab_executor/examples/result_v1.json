@@ -10,7 +10,7 @@
   "finished_at": "2026-12-13T10:20:02.090+04:00",
   "steps": [
     {
-      "index": 0, "step_id": "s1", "device_id": "lab_generator", "operation": "set_output",
+      "index": 0, "step_id": "s1", "device_id": "lab_generator", "operation": "output_off",
       "status": "done",
       "started_at": "2026-12-13T10:15:41.210+04:00",
       "finished_at": "2026-12-13T10:17:41.260+04:00",
@@ -18,11 +18,15 @@
       "error": null
     },
     {
-      "index": 1, "step_id": "s1", "device_id": "lab_generator", "operation": "set_voltage",
+      "index": 1, "step_id": "s1", "device_id": "lab_generator", "operation": "go_to_voltage",
       "status": "done",
       "started_at": "2026-12-13T10:17:41.261+04:00",
       "finished_at": "2026-12-13T10:19:41.402+04:00",
       "measurements": [
+        {"name": "branch_from_off", "value": 1.0, "unit": null},
+        {"name": "output_on_before", "value": 0.0, "unit": null},
+        {"name": "amplitude_before", "value": 0.1, "unit": "Vpp"},
+        {"name": "frequency_before", "value": 7000.0, "unit": "Hz"},
         {"name": "amplitude", "value": 3.0, "unit": "Vpp"},
         {"name": "frequency", "value": 7000.0, "unit": "Hz"}
       ],

@@ -12,6 +12,7 @@ import pytest
 from conftest import PlanFactory, example_steps
 from lab_executor.devices.fake import FakeBench
 from lab_executor.limits import load_registry
+from lab_executor.record import MAX_FULL_FRAMES
 from lab_executor.result import (
     DECLINED,
     DRY_RUN,
@@ -95,6 +96,7 @@ def test_example_plan_runs_in_order_and_records_data(tmp_path: Path, plan_dir: P
         "laser.open",
         "slm.open",
         "generator.set_output(False)",
+        "generator.status",  # the voltage rule reads the generator back first
         "generator.set_voltage(3.0, 7000.0)",
         "slm.show",
         "camera.capture",
@@ -110,6 +112,10 @@ def test_example_plan_runs_in_order_and_records_data(tmp_path: Path, plan_dir: P
     assert np.load(folder / "windows.npy").shape == (1, 16)
     voltage = result["steps"][1]["measurements"]
     assert voltage == [
+        {"name": "branch_from_off", "value": 1.0, "unit": None},
+        {"name": "output_on_before", "value": 0.0, "unit": None},
+        {"name": "amplitude_before", "value": 0.0, "unit": "Vpp"},
+        {"name": "frequency_before", "value": 0.0, "unit": "Hz"},
         {"name": "amplitude", "value": 3.0, "unit": "Vpp"},
         {"name": "frequency", "value": 7000.0, "unit": "Hz"},
     ]
@@ -124,7 +130,8 @@ def test_close_after_shuts_the_session_down(tmp_path: Path, plan_dir: PlanFactor
     result = run(plan_dir(), close_after=True)
     assert result["status"] == SUCCESS
     assert result["shutdown"]["reason"] == "end of run"
-    assert not run.bench.ch1_on and not run.bench.ch2_on
+    assert run.bench.calls("slm.")[-1] == "slm.close" and "camera.close" in run.bench.journal
+    assert run.bench.ch1_on and "generator.outputs_off" not in run.bench.journal  # question 34
 
 
 def test_a_read_only_plan_leaves_the_generator_outputs(
@@ -218,11 +225,44 @@ def test_real_devices_wait_for_a_verified_registry(tmp_path: Path, plan_dir: Pla
     assert run.bench.journal == []
 
 
-def test_captures_need_detector_windows(tmp_path: Path, plan_dir: PlanFactory) -> None:
+def test_captures_without_detector_windows_keep_full_frames(
+    tmp_path: Path, plan_dir: PlanFactory
+) -> None:
+    run, folder = Run(tmp_path), plan_dir(detectors=None, steps=_steps(2, 3))
+    result = run(folder)
+    assert result["status"] == SUCCESS
+    assert result["data"]["windows"] is None
+    assert result["data"]["full_frame"] == "frames/full_000001.npy"
+    assert (folder / "frames" / "full_000001.npy").is_file()
+
+
+def test_too_many_frames_without_detector_windows(tmp_path: Path, plan_dir: PlanFactory) -> None:
+    steps = _steps(*([3] * (MAX_FULL_FRAMES + 1)))
     run = Run(tmp_path)
-    result = run(plan_dir(detectors=None), read=_never)
+    result = run(plan_dir(detectors=None, steps=steps), read=_never)
     assert result["status"] == REJECTED
-    assert any("detector" in e for e in result["errors"])
+    assert any("without detector windows" in e for e in result["errors"])
+    assert run.bench.journal == []
+
+
+def test_a_draft_registry_allows_read_only_plans_on_real_devices(
+    tmp_path: Path, plan_dir: PlanFactory
+) -> None:
+    run = Run(tmp_path)  # devices="real" with the fake bench behind it
+    result = run(plan_dir(steps=_steps(4), detectors=None), read=_never, devices="real")
+    assert result["status"] == SUCCESS
+    assert run.bench.journal == ["laser.open", "laser.status"]
+
+
+def test_status_fields_go_to_the_console_and_the_command_log(
+    tmp_path: Path, plan_dir: PlanFactory
+) -> None:
+    run, folder = Run(tmp_path), plan_dir(steps=_steps(4), detectors=None)
+    run(folder, read=_never)
+    assert "lab_laser.read_status: shutter_open=True" in run.out.getvalue()
+    lines = [json.loads(x) for x in (folder / "commands.jsonl").read_text().splitlines()]
+    assert lines[-1]["status"] == {"shutter_open": True, "emission_on": True, "power_w": 1.25}
+    assert "status" not in lines[0]  # start lines carry none
 
 
 def test_bad_detector_array_is_rejected(tmp_path: Path, plan_dir: PlanFactory) -> None:
@@ -315,3 +355,40 @@ def test_ctrl_c_during_a_dwell_shuts_down_then_stops(tmp_path: Path, plan_dir: P
     assert result["shutdown"]["reason"] == "Ctrl+C"
     assert not run.bench.ch1_on
     assert run.session.closed
+
+
+def _open_check_plan(plan_dir: PlanFactory) -> Path:
+    step = {
+        "index": 0,
+        "step_id": "slm_check",
+        "device_id": "lab_slm",
+        "operation": "open_check",
+        "parameters": {},
+        "arrays": {},
+    }
+    return plan_dir(steps=[step], detectors=None)
+
+
+def test_slm_open_check_opens_and_closes_without_a_mask(
+    tmp_path: Path, plan_dir: PlanFactory
+) -> None:
+    run = Run(tmp_path, FakeBench(slm_shape=(1152, 1920)))
+    result = run(_open_check_plan(plan_dir), close_after=True)
+    assert result["status"] == SUCCESS
+    assert result["operator"]["asked"]  # Create_SDK and the LUT load act on the SLM
+    assert run.bench.journal == ["slm.open", "slm.close"]
+    assert result["steps"][0]["measurements"] == [
+        {"name": "height", "value": 1152.0, "unit": "px"},
+        {"name": "width", "value": 1920.0, "unit": "px"},
+    ]
+    assert "без масок" in run.out.getvalue()
+
+
+def test_the_slm_flag_blocks_the_open_check_too(tmp_path: Path, plan_dir: PlanFactory) -> None:
+    run = Run(tmp_path)
+    (tmp_path / "state").mkdir()
+    (tmp_path / "state" / SLM_FLAG).write_text('{"reason": "Delete_SDK failed"}\n')
+    result = run(_open_check_plan(plan_dir), read=_never)
+    assert result["status"] == REJECTED
+    assert any("reboot" in e for e in result["errors"])
+    assert run.bench.journal == []

@@ -62,7 +62,8 @@ def test_run_succeeds_and_closes_everything(
     result = _result(folder)
     assert result["status"] == "SUCCESS"
     assert result["shutdown"]["reason"] == "end of run"
-    assert not bench.ch1_on and not bench.ch2_on and "slm.close" in bench.journal
+    assert "slm.close" in bench.journal and "camera.close" in bench.journal
+    assert bench.ch1_on and "generator.outputs_off" not in bench.journal  # question 34
     assert not (console.state / LOCK_FILE).exists()
     assert "Результат: SUCCESS" in console.out.getvalue()
 

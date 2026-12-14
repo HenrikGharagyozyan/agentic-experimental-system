@@ -84,22 +84,14 @@ def test_a_generator_only_read_keeps_its_outputs_at_a_normal_end(tmp_path: Path)
     assert record["actions"]["generator_outputs_off"].startswith("not touched")
 
 
-def test_a_changed_generator_goes_off_at_a_normal_end_until_question_34(tmp_path: Path) -> None:
+def test_a_changed_generator_keeps_its_outputs_at_a_normal_end(tmp_path: Path) -> None:
     bench = FakeBench()
     session = _session(bench, tmp_path)
     session.get_generator().set_voltage(3.0, 7000.0)
     record = session.close("end of run", emergency=False)
-    assert "generator.outputs_off" in bench.journal and not bench.ch1_on
+    assert "generator.outputs_off" not in bench.journal
+    assert bench.ch1_on and bench.amplitude_vpp == 3.0  # the cell keeps its history
     assert "question 34" in record["actions"]["generator_outputs_off"]
-
-
-def test_a_failed_generator_command_still_counts_as_a_change(tmp_path: Path) -> None:
-    bench = FakeBench(ch1_on=True, fail={"generator.set_output(False)": OSError("VISA")})
-    session = _session(bench, tmp_path)
-    with pytest.raises(OSError):
-        session.get_generator().set_output(False)
-    session.close("end of run", emergency=False)
-    assert "generator.outputs_off" in bench.journal
 
 
 def test_an_emergency_switches_off_even_a_generator_only_read(tmp_path: Path) -> None:

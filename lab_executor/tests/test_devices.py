@@ -1,4 +1,4 @@
-"""Device interfaces: fakes record every call; real drivers are stubs with real checks."""
+"""Device interfaces: fakes record every call; real drivers import nothing until opened."""
 
 import hashlib
 import sys
@@ -10,7 +10,6 @@ import pytest
 from lab_executor.devices.base import Camera, Generator, Laser, Slm
 from lab_executor.devices.fake import FakeBench
 from lab_executor.devices.real import (
-    DOC,
     DriverError,
     RealSlm,
     check_idn,
@@ -53,11 +52,9 @@ def test_fake_failures_are_injected() -> None:
     assert bench.calls("slm.") == ["slm.close"]
 
 
-def test_real_drivers_are_stubs_pointing_to_the_interface_doc() -> None:
-    factories = real_factories(load_registry())  # creating a driver opens nothing
-    for make in (factories.camera, factories.generator, factories.laser):
-        with pytest.raises(NotImplementedError, match=DOC):
-            make().open()
+def test_creating_real_drivers_imports_and_opens_nothing() -> None:
+    factories = real_factories(load_registry())
+    factories.slm(), factories.camera(), factories.laser(), factories.generator()
     assert not {"pyvisa", "serial", "alkusb3"} & set(sys.modules)
 
 
@@ -70,8 +67,6 @@ def _lut(tmp_path: Path, content: bytes = b"LUT 0 0\n") -> tuple[Path, str]:
 def test_slm_checks_its_lut_before_anything_else(tmp_path: Path) -> None:
     path, digest = _lut(tmp_path)
     assert check_lut_file(str(path), digest.upper()) == path
-    with pytest.raises(NotImplementedError, match="Create_SDK"):  # check passed, then stub
-        RealSlm({"lut_file": str(path), "lut_sha256": digest}).open()
     with pytest.raises(DriverError, match="never changed"):
         RealSlm({"lut_file": str(path), "lut_sha256": "0" * 64}).open()
     with pytest.raises(DriverError, match="cannot be read"):

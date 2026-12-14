@@ -62,14 +62,15 @@ def test_only_status_queries_are_read_only(lab_registry: YamlDeviceRegistry) -> 
         (0.1, "Vpp", []),
         (12.0, "Vpp", []),
         (12.01, "Vpp", ["out_of_range"]),
-        (0.0, "Vpp", ["out_of_range"]),  # zero is CH1 OFF: set_output(enabled=false)
+        (0.0, "Vpp", ["out_of_range"]),  # zero is CH1 OFF: output_off
+        (0.01, "Vpp", ["out_of_range"]),  # the lowering floor is the procedure's, not a command's
         (6.0, "V", ["wrong_unit"]),  # never converted
     ],
 )
 def test_generator_amplitude_range(
     lab_registry: YamlDeviceRegistry, amplitude: float, unit: str, codes: list[str]
 ) -> None:
-    assert _codes(lab_registry, "lab_generator", "set_voltage", amplitude=(amplitude, unit)) == (
+    assert _codes(lab_registry, "lab_generator", "go_to_voltage", amplitude=(amplitude, unit)) == (
         codes
     )
 
@@ -77,9 +78,9 @@ def test_generator_amplitude_range(
 @pytest.mark.parametrize(
     ("frequency", "unit", "codes"),
     [
-        (1000.0, "Hz", []),
-        (20000.0, "Hz", []),
-        (25000.0, "Hz", ["out_of_range"]),
+        (7000.0, "Hz", []),  # the lab: 7 kHz, fixed
+        (6999.0, "Hz", ["out_of_range"]),
+        (20000.0, "Hz", ["out_of_range"]),
         (7.0, "kHz", ["wrong_unit"]),
     ],
 )
@@ -89,18 +90,36 @@ def test_generator_frequency_range(
     codes_got = _codes(
         lab_registry,
         "lab_generator",
-        "set_voltage",
+        "go_to_voltage",
         amplitude=(3.0, "Vpp"),
         frequency=(frequency, unit),
     )
     assert codes_got == codes
 
 
-def test_set_voltage_defaults_7_khz_and_two_minutes(lab_registry: YamlDeviceRegistry) -> None:
-    assert lab_registry.defaults("lab_generator", "set_voltage") == {
+def test_go_to_voltage_defaults_7_khz_and_two_minutes(lab_registry: YamlDeviceRegistry) -> None:
+    assert lab_registry.defaults("lab_generator", "go_to_voltage") == {
         "frequency": 7000.0,
         "dwell": 120.0,
     }
+
+
+def test_the_voltage_changes_only_by_the_lab_rule(lab_registry: YamlDeviceRegistry) -> None:
+    generator = lab_registry.get_device("lab_generator")
+    assert generator is not None
+    assert {op.name for op in generator.operations} == {
+        "read_status",
+        "output_off",
+        "go_to_voltage",
+    }
+    for removed in ("set_voltage", "set_output"):  # no path around the rule
+        assert _codes(lab_registry, "lab_generator", removed) == ["unknown_operation"]
+    driver = dict(generator.driver)
+    assert (driver["lowering_off_s"], driver["lowering_floor_vpp"], driver["lowering_floor_s"]) == (
+        60.0,
+        0.01,
+        30.0,
+    )
 
 
 def test_camera_settings_are_not_commands(lab_registry: YamlDeviceRegistry) -> None:
@@ -126,8 +145,33 @@ def test_driver_settings_from_the_audit(lab_registry: YamlDeviceRegistry) -> Non
     assert generator["serial_number"] == "DG8A265103083"
     assert str(generator["visa_resource"]).endswith("::DG8A265103083::INSTR")
     assert generator["load"] == "INF"  # a string, not YAML's float infinity
+    assert generator["readback_tolerance_offset_v"] == 0.001
+    assert generator["load_hiz_readback_ohm"] == 9.9e37
+    assert str(generator["modulation_modes"]).split(",")[0] == "BURS"
+    camera = driver("lab_camera")
+    assert (camera["camera_index"], camera["poll_interval_ms"], camera["rearm_pause_ms"]) == (
+        0,
+        1,
+        120,
+    )
+    assert (camera["min_trigger_interval_ms"], camera["trigger_interval_margin_ms"]) == (38, 5)
+    assert (camera["trigger"], camera["trigger_delay"], camera["burst_length"]) == (
+        "software",
+        0,
+        1,
+    )
     assert driver("lab_camera")["serial_number"] == "A0805E3B"
     laser = driver("lab_laser")
     assert (laser["port"], laser["baud_rate"], laser["line_ending"]) == ("COM1", 19200, "\r\n")
+    assert laser["prompt_line"] == "Viper V-5>"
     # unknown in the audits, so not in the registry
     assert "serial_number" not in slm and "serial_number" not in laser
+
+
+def test_slm_open_check_needs_no_mask_and_is_confirmed(lab_registry: YamlDeviceRegistry) -> None:
+    slm = lab_registry.get_device("lab_slm")
+    assert slm is not None
+    ops = {op.name: op for op in slm.operations}
+    assert set(ops) == {"show_mask", "open_check"}
+    assert not ops["open_check"].parameters
+    assert not ops["open_check"].read_only  # Create_SDK and the LUT load act on the SLM

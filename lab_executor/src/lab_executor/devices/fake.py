@@ -101,7 +101,12 @@ class FakeGenerator:
     def status(self) -> Status:
         self.bench.call("generator.status")
         b = self.bench
-        return {"ch1_on": b.ch1_on, "ch2_on": b.ch2_on, "amplitude_vpp": b.amplitude_vpp}
+        return {
+            "ch1_on": b.ch1_on,
+            "ch2_on": b.ch2_on,
+            "amplitude_vpp": b.amplitude_vpp,
+            "frequency_hz": b.frequency_hz,
+        }
 
     def set_output(self, enabled: bool) -> None:
         self.bench.call(f"generator.set_output({enabled})")

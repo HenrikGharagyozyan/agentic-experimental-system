@@ -54,12 +54,20 @@ def test_window_outside_the_frame_is_an_error(plan_dir: PlanFactory) -> None:
         CaptureRecorder(plan).add(plan.steps[3], _frame(1, 1, shape=(50, 100)))
 
 
-def test_captures_need_detector_windows(plan_dir: PlanFactory) -> None:
+def test_without_detector_windows_every_frame_is_kept_whole(plan_dir: PlanFactory) -> None:
     plan = load_plan(plan_dir(detectors=None))
     recorder = CaptureRecorder(plan)
-    with pytest.raises(RecordError, match="no detector windows"):
-        recorder.add(plan.steps[3], _frame(1, 1))
-    assert recorder.finish() is None
+    measurements = recorder.add(plan.steps[3], _frame(7, 1))
+    assert [(m.name, m.value) for m in measurements] == [("frame_counter", 1.0), ("frame_max", 7.0)]
+    recorder.add(plan.steps[0], _frame(9, 2))  # another step: its own file
+    assert recorder.finish() is None  # no windows.npy
+    assert recorder.full_frame == "frames/full_000003.npy"
+    assert int(np.load(plan.directory / "frames" / "full_000000.npy").max()) == 9
+    lines = [json.loads(x) for x in (plan.directory / "captures.jsonl").read_text().splitlines()]
+    assert [(x["row"], x["frame"]) for x in lines] == [
+        (None, "frames/full_000003.npy"),
+        (None, "frames/full_000000.npy"),
+    ]
 
 
 def test_bad_centres_are_rejected(plan_dir: PlanFactory) -> None:
@@ -78,3 +86,7 @@ def test_command_log_lines(plan_dir: PlanFactory) -> None:
     assert [x["phase"] for x in lines] == ["start", "end"]
     assert lines[0]["params"] == {"amplitude": 3.0, "frequency": 7000.0, "dwell": 120.0}
     assert lines[1]["t_mono"] == 2.25 and lines[1]["t_wall"][-6] in "+-"
+    assert "status" not in lines[1]
+    log.write(plan.steps[4], "end", 3.0, status={"idn": "Rigol,DG812", "ch1_on": False})
+    last = json.loads(Path(log.path).read_text(encoding="utf-8").splitlines()[-1])
+    assert last["status"] == {"idn": "Rigol,DG812", "ch1_on": False}
