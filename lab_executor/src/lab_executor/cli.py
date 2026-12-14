@@ -281,7 +281,8 @@ def main(
     if args.devices == "real" and not getattr(args, "dry_run", False) and not stdin.isatty():
         out.write(
             "Реальные приборы: нужен оператор у этой консоли (stdin должен быть терминалом). "
-            "Запустите executor из консоли myenv, без перенаправления ввода.\n"
+            "Запустите executor из консоли Anaconda с myenv, открытой от имени "
+            "администратора, без перенаправления ввода.\n"
         )
         return EXIT_SETUP
 
