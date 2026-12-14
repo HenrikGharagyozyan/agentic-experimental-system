@@ -14,6 +14,7 @@ from experimental_system.figures.data import (
     CriteriaData,
     FloatArray,
     IsingData,
+    LabIsingData,
     RegistrationData,
     SeriesData,
     SignalData,
@@ -395,6 +396,59 @@ def ising_spins(d: IsingData) -> FigureText:
             "где основное состояние отличается от лучшей реплики. |q| = 1 — полное "
             "совпадение, 0 — никакого.",
             f"|q| = {d.overlap:.2f}, различаются {differ} из {d.n_spins} спинов.",
+        ),
+    )
+
+
+def lab_ising_mask(d: LabIsingData) -> FigureText:
+    differ = int((d.best_spins != d.ground_spins).sum())
+    verdict = "is" if d.found_best else "is not"
+    resolved = (
+        "меньше шума одного кадра: эти два состояния по одному кадру не различить"
+        if d.level_gap < d.frame_noise
+        else "больше шума одного кадра"
+    )
+    return FigureText(
+        f"Best replica {verdict} the exact ground state "
+        f"({d.replicas_found} of {d.n_replicas} replicas are)",
+        _caption(
+            "Маска SLM стенда для лучшей реплики (слева) и точного основного состояния по "
+            "истинной T в момент оптимизации (справа): 16 зон на растре 1920×1152, зона 0 "
+            "левая нижняя, цвет и знак — спин (код 0 или 128), вокруг зон код 0. Полосы "
+            "+128 на нечётных x внутри зон на этом масштабе не видны.",
+            "Совпадающие маски — реплика в точном минимуме (с точностью до общего "
+            "переворота ±σ); рамкой справа отмечены зоны, где минимум отличается. Окно-цель "
+            f"камеры — {d.target_window}.",
+            f"Различаются {differ} из 16 зон; в точном минимуме {d.replicas_found} из "
+            f"{d.n_replicas} реплик. Зазор до второго уровня (E2 − E1)/|E1| = "
+            f"{d.level_gap:.2%}, шум одного кадра в окне ≈ {d.frame_noise:.0%} (1/SNR) — "
+            f"зазор {resolved}.",
+        ),
+    )
+
+
+def lab_ising_couplings(d: LabIsingData) -> FigureText:
+    if d.fit is None or d.drift is None:
+        raise ValueError("lab_ising_couplings needs a calibration")
+    fit = "same" if d.fit.same else "different"
+    drift = "same" if d.drift.same else "different"
+    gap_estimate = "" if d.level_gap_estimate is None else f" (по T̂ {d.level_gap_estimate:.2%})"
+    return FigureText(
+        f"Exact minimum by T^ vs true T: {fit} (fit); calibration vs optimisation: {drift}",
+        _caption(
+            "Матрица связей J_ij = Re Σ w_k t_ki conj(t_kj) для окна "
+            f"{d.target_window}: по откалиброванной T̂ (протокол лаборатории), по истинной T "
+            "в конце калибровки и по истинной T в конце оптимизации. Каждая матрица "
+            "поделена на свой max |J|: T̂ в единицах камеры, а положение минимума от "
+            "масштаба не зависит.",
+            "Ошибка подгонки — сравнение точных минимумов T̂ и T калибровки; дрейф ячейки — "
+            "сравнение T калибровки и T оптимизации. «Разрыв» — насколько чужой минимум "
+            "хуже по энергии эталона.",
+            f"Подгонка: минимумы {'совпадают' if d.fit.same else 'различаются'}, |q| = "
+            f"{d.fit.overlap:.2f}, разрыв {d.fit.gap:.1%}. Дрейф: минимумы "
+            f"{'совпадают' if d.drift.same else 'различаются'}, |q| = {d.drift.overlap:.2f}, "
+            f"разрыв {d.drift.gap:.1%}. Зазор до второго уровня {d.level_gap:.2%}"
+            f"{gap_estimate}.",
         ),
     )
 

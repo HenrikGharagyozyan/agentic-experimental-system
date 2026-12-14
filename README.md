@@ -44,6 +44,7 @@ uv run expsys run --scenario tm_single_point_lab_protocol  # протокол TM
 uv run expsys run --scenario lc_cell_qualification_dwell   # двойник LCC: dwell 5 с не хватает → 300 с → settled
 uv run expsys run --scenario tm_voltage_sweep_hysteresis   # двойник LCC: TM вверх и вниз 1–12 Vpp, гистерезис D
 uv run expsys run --scenario voltage_history_stability     # двойник LCC: 1,5 Vpp снизу и сверху (как retry02)
+uv run expsys run --scenario lab_ising_twin                # Изинг лаборатории: 16 зон маски, 3 Vpp, окно 5 → REPLAN → разрыв ≤ 2%
 uv run expsys show <experiment_id>                    # сводка прогона
 uv run expsys report <experiment_id>                  # пересобрать рисунки и отчёт
 ```

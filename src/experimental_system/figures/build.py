@@ -67,10 +67,26 @@ def _iteration_jobs(data: IterationData) -> Iterator[_Job]:
         yield f"{it}_{step}_series_gates", series, captions.series_gates, plots.series_gates
     for step, st in data.stability:
         yield f"{it}_{step}_stability", st, captions.stability, plots.stability
+    lab = dict(data.lab_ising)
     for step, ising in data.ising:
         yield f"{it}_{step}_ising_signal", ising, captions.ising_signal, plots.ising_signal
         yield f"{it}_{step}_ising_energy", ising, captions.ising_energy, plots.ising_energy
-        yield f"{it}_{step}_ising_spins", ising, captions.ising_spins, plots.ising_spins
+        if step not in lab:  # lab zones: the mask figure shows the spins where they are
+            yield f"{it}_{step}_ising_spins", ising, captions.ising_spins, plots.ising_spins
+            continue
+        yield (
+            f"{it}_{step}_lab_ising_mask",
+            lab[step],
+            captions.lab_ising_mask,
+            plots.lab_ising_mask,
+        )
+        if lab[step].coupling_estimate is not None:
+            yield (
+                f"{it}_{step}_lab_ising_couplings",
+                lab[step],
+                captions.lab_ising_couplings,
+                plots.lab_ising_couplings,
+            )
     if data.signal is not None:
         yield f"{it}_signal", data.signal, captions.signal, plots.signal
 

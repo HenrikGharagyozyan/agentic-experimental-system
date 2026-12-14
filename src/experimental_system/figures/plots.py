@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 from matplotlib import patheffects
 from matplotlib.axes import Axes
-from matplotlib.colors import ListedColormap
+from matplotlib.colors import LinearSegmentedColormap, ListedColormap
 from matplotlib.lines import Line2D
 from matplotlib.patches import Rectangle
 from matplotlib.ticker import MaxNLocator
@@ -20,6 +20,7 @@ from experimental_system.figures.data import (
     BLIND_SETS,
     CriteriaData,
     IsingData,
+    LabIsingData,
     RegistrationData,
     SeriesData,
     SignalData,
@@ -27,6 +28,7 @@ from experimental_system.figures.data import (
     TmCorrelationData,
     TmData,
 )
+from experimental_system.scientific_core import slm_masks
 
 _BLIND_LABEL = {"blind_full": "blind_full (codes 0-255)", "blind_half": "blind_half (codes 0-127)"}
 
@@ -544,6 +546,116 @@ def ising_spins(d: IsingData, title: str, path: Path) -> Path:
                 )
             )
         fig.legend(handles=handles, loc="outside lower center", ncols=len(handles))
+        return style.save(fig, path, title)
+
+
+def lab_ising_mask(d: LabIsingData, title: str, path: Path) -> Path:
+    """The best replica and the exact ground state as the lab's SLM mask: the 16 zones at
+    their raster positions (zone 0 bottom left), coloured by spin, code 0 around them."""
+    panels = [("Best replica", d.best_spins), ("Exact ground state (true T)", d.ground_spins)]
+    differ = d.best_spins != d.ground_spins
+    with style.styled():
+        fig = style.new_figure(width=7.6, height=3.4)
+        axes = fig.subplots(1, 2)
+        for ax, (name, spins) in zip(axes, panels, strict=True):
+            ax.add_patch(
+                Rectangle(
+                    (0, 0), slm_masks.WIDTH_PX, slm_masks.HEIGHT_PX, color=style.GRID, zorder=0
+                )
+            )
+            for zone in range(slm_masks.N_ZONES):
+                x0, x1, y0, y1 = slm_masks.zone_bounds(zone)
+                up = spins[zone] > 0
+                ax.add_patch(
+                    Rectangle(
+                        (x0, y0),
+                        x1 - x0,
+                        y1 - y0,
+                        facecolor=style.SERIES[0] if up else style.SERIES[1],
+                        edgecolor=style.SURFACE,
+                        linewidth=1.5,
+                    )
+                )
+                if name != "Best replica" and differ[zone]:
+                    ax.add_patch(
+                        Rectangle(
+                            (x0 + 12, y0 + 8),
+                            x1 - x0 - 24,
+                            y1 - y0 - 16,
+                            fill=False,
+                            edgecolor=style.INK,
+                            linewidth=2.0,
+                        )
+                    )
+                sign = "+" if up else "\N{MINUS SIGN}"
+                ax.text(
+                    (x0 + x1) / 2,
+                    (y0 + y1) / 2,
+                    f"{zone} {sign}",
+                    ha="center",
+                    va="center",
+                    fontsize=8,
+                    color=style.SURFACE,
+                )
+            ax.set_xlim(0, slm_masks.WIDTH_PX)
+            ax.set_ylim(slm_masks.HEIGHT_PX, 0)  # raster rows grow downwards
+            ax.set_aspect("equal")
+            ax.grid(False)
+            ax.set_title(name, loc="left")
+            ax.set_xlabel("SLM x (px)")
+        axes[0].set_ylabel("SLM y (px)")
+        handles = [
+            _square(style.SERIES[0], "+1 (code 0, phase 0)"),
+            _square(style.SERIES[1], "-1 (code 128, phase \N{GREEK SMALL LETTER PI})"),
+            _square(style.GRID, "outside the zones: code 0"),
+        ]
+        if differ.any():
+            handles.append(
+                Line2D(
+                    [],
+                    [],
+                    marker="s",
+                    linestyle="none",
+                    markersize=9,
+                    markerfacecolor=style.SURFACE,
+                    markeredgecolor=style.INK,
+                    label="differs from best replica",
+                )
+            )
+        fig.legend(handles=handles, loc="outside lower center", ncols=2)
+        return style.save(fig, path, title)
+
+
+_DIVERGING = LinearSegmentedColormap.from_list(
+    "expsys_diverging", [style.SERIES[1], style.SURFACE, style.SERIES[0]]
+)
+
+
+def lab_ising_couplings(d: LabIsingData, title: str, path: Path) -> Path:
+    """J by the calibrated T^, by the true T at calibration and at optimisation, each
+    scaled by its own max |J| (T^ is in camera units; the minimum ignores the scale)."""
+    if d.coupling_estimate is None or d.coupling_cal is None:
+        raise ValueError("lab_ising_couplings needs a calibration (T^ and T at calibration)")
+    panels = [
+        ("J from T^ (calibrated)", d.coupling_estimate),
+        ("J from true T, calibration", d.coupling_cal),
+        ("J from true T, optimisation", d.coupling_opt),
+    ]
+    with style.styled():
+        fig = style.new_figure(width=9.0, height=3.4)
+        axes = fig.subplots(1, 3)
+        image = None
+        for ax, (name, j) in zip(axes, panels, strict=True):
+            image = ax.imshow(j / np.abs(j).max(), cmap=_DIVERGING, vmin=-1, vmax=1, aspect="equal")
+            ax.grid(False)
+            ax.set_title(name, loc="left", fontsize=9)
+            ticks = list(range(0, j.shape[0], 3))
+            ax.set_xticks(ticks)
+            ax.set_yticks(ticks)
+            ax.set_xlabel("zone j")
+        axes[0].set_ylabel("zone i")
+        if image is not None:
+            fig.colorbar(image, ax=list(axes), shrink=0.8, label="J / max |J|")
         return style.save(fig, path, title)
 
 

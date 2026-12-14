@@ -1,0 +1,131 @@
+# Lab Ising on the LCC twin: the lab's formulation ("as early and simple as possible, no
+# background b") on the lab's SLM geometry. 16 spins = the 16 zones of the lab's square-grid
+# mask (codes 0 / 128), one target camera window (5), weight 1. The cell is reset to 3 Vpp
+# (OFF 120 s -> 3 Vpp -> 120 s), the TM is calibrated with the lab's multistart fit, then
+# batch-flip replicas maximise the window's counts; the optimiser only sees the camera.
+# Success: energy gap <= 2 % to the exact minimum (2^16 by enumeration). Replicas in the
+# exact minimum, steps, fit error (T^ vs T at calibration), cell drift and the level gap
+# are reported as findings, not criteria. Seeds are the usual ones, not tuned to a result.
+name: lab_ising_twin
+summary: "Lab Ising (16 mask zones, 3 Vpp twin, one window): short run -> REPLAN -> gap <= 2 %"
+task:
+  description: >-
+    Find the ground state of the lab's optical Ising problem on the liquid-crystal cell at
+    3 Vpp: 16 spins are the 16 zones of the lab's square-grid SLM mask (phase 0 or pi),
+    the energy is minus the camera counts in one detector window, no background term.
+    Calibrate the TM first with the lab's protocol and compare the exact minima by the
+    calibrated and the true T. Success: the energy gap to the exact minimum is at most 2%.
+  task_type_hint: ising_ground_state
+max_iterations: 3
+world:
+  medium: lcc
+  medium_seed: 3
+  noise_seed: 1
+  camera_grid_side: 4
+  initial_slm_grid_side: 4
+
+llm:
+  scientist:
+    - objective: >-
+        Minimise H(sigma) = -I_5(sigma) for the 16 zones of the lab's square-grid mask
+        (spin +1 / -1 = code 0 / 128) on the cell at 3 Vpp, without a background term, and
+        verify against the exact minimum by enumeration of all 2^16 configurations.
+      task_type: ising_ground_state
+      math_model:
+        description: "The lab's Ising formulation without b: E = T x, I = sum_k w_k |E_k|^2, one window, w = 1."
+        equations:
+          - "E = T x, x_i = exp(i pi (1 - sigma_i) / 2) = sigma_i"
+          - "H(sigma) = - sum_k w_k |E_k|^2 = - sum_ij J_ij sigma_i sigma_j"
+          - "J_ij = Re sum_k w_k t_ki conj(t_kj)"
+        variables:
+          sigma_i: "spin of mask zone i (zone 0 bottom left, left to right, rows upwards)"
+          t_ki: "transmission from zone i to camera window k"
+          w_k: "weight of window k (one window, k = 5, w = 1)"
+      parameters: {n_spins: 16, target_window: 5, cell_vpp: 3.0}
+      success_criteria:
+        - {metric: energy_gap, op: "<=", target: 0.02, description: "within 2% of the exact minimum"}
+      assumptions:
+        - "The cell is stable at 3 Vpp after the lab's reset (OFF 2 min -> 3 Vpp -> 2 min)."
+        - "No background b: H(sigma) = H(-sigma), the minimum is the pair +-sigma."
+      open_questions:
+        - "Which windows and weights will the lab use?"
+        - "Is one camera frame per evaluation enough to resolve neighbouring energy levels?"
+      citations:
+        - {card_id: lab_ising_plan, note: "16 spins, fixed windows and weights, no b first"}
+        - {card_id: ising_energy_from_intensity, note: "H = -I and the 0/pi spin encoding"}
+        - {card_id: lab_tm_protocol, note: "TM calibration with the lab's multistart fit"}
+
+  experiment:
+    - rationale: >-
+        Reset the cell to 3 Vpp, calibrate the TM with the lab's protocol, then a short
+        first batch-flip search (40 evaluations per replica, 4 replicas) on window 5.
+      steps:
+        - {step_id: s1, action: prepare_light, description: "Laser on", devices: [sim_laser]}
+        - {step_id: s2, action: configure_slm, description: "4x4 zones of the lab's mask", devices: [sim_slm], parameters: {grid_side: 4}}
+        - {step_id: s3, action: reset_cell, description: "OFF 120 s, 3 Vpp, wait 120 s", devices: [procedures, sim_generator], parameters: {target_vpp: 3.0}}
+        - step_id: s4
+          action: calibrate
+          description: "Lab multistart TM fit (3 frames per mask)"
+          devices: [procedures, sim_slm, sim_camera]
+          parameters: {algorithm: lab_multistart}
+          depends_on: [s1, s2, s3]
+        - step_id: s5
+          action: optimize
+          description: "Short batch-flip search on window 5"
+          devices: [procedures, sim_slm, sim_camera]
+          parameters: {algorithm: batch_flip, n_iterations: 40, n_replicas: 4, target_window: 5}
+          depends_on: [s4]
+    - rationale: >-
+        The gap is above 2% and the replicas have not reached a plateau: 40 evaluations
+        are far below ~10N. Keep the cell and the calibration, run 200 evaluations per
+        replica.
+      steps:
+        - {step_id: s1, action: prepare_light, description: "Keep the light on", devices: [sim_laser]}
+        - {step_id: s2, action: configure_slm, description: "4x4 zones of the lab's mask", devices: [sim_slm], parameters: {grid_side: 4}}
+        - step_id: s3
+          action: optimize
+          description: "Longer batch-flip search on window 5"
+          devices: [procedures, sim_slm, sim_camera]
+          parameters: {algorithm: batch_flip, n_iterations: 200, n_replicas: 4, target_window: 5}
+          depends_on: [s1, s2]
+
+  runner:
+    - commands:
+        - {step_id: s1, device_id: sim_laser, operation: set_power, parameters: {power: {value: 10.0, unit: mW}}}
+        - {step_id: s1, device_id: sim_laser, operation: set_emission, parameters: {enabled: {value: true}}}
+        - {step_id: s2, device_id: sim_slm, operation: configure, parameters: {grid_side: {value: 4}}}
+        - {step_id: s3, device_id: procedures, operation: reset_cell, parameters: {target: {value: 3.0, unit: Vpp}}}
+        - step_id: s4
+          device_id: procedures
+          operation: calibrate_transmission_matrix
+          parameters: {algorithm: {value: lab_multistart}}
+        - step_id: s5
+          device_id: procedures
+          operation: run_lab_ising
+          parameters: {algorithm: {value: batch_flip}, n_iterations: {value: 40}, n_replicas: {value: 4}, target_window: {value: 5}}
+    - commands:
+        - {step_id: s1, device_id: sim_laser, operation: set_emission, parameters: {enabled: {value: true}}}
+        - {step_id: s2, device_id: sim_slm, operation: configure, parameters: {grid_side: {value: 4}}}
+        - step_id: s3
+          device_id: procedures
+          operation: run_lab_ising
+          parameters: {algorithm: {value: batch_flip}, n_iterations: {value: 200}, n_replicas: {value: 4}, target_window: {value: 5}}
+
+  analyst:
+    - decision: REPLAN
+      rationale: >-
+        The energy gap criterion is not met and the replicas have not reached a plateau:
+        40 evaluations per replica are far below the ~10N needed for N = 16.
+      anomalies: ["optimisation stopped before convergence"]
+      recommendations:
+        - "Increase n_iterations to 200 (> 10N) and keep 4 replicas; keep the cell and the calibration."
+      referenced_metrics: [energy_gap, plateau_fraction, level_gap]
+      parameter_suggestions:
+        - {device_id: procedures, operation: run_lab_ising, parameter: n_iterations, value: 200, unit: null, reason: "no plateau after 40 evaluations; ~10N needed"}
+    - decision: DONE
+      rationale: >-
+        The energy gap is within 2%. Findings, not criteria: how many replicas are in the
+        exact minimum, the steps to it, whether the minimum by T^ is the one by the true T
+        (fit error), whether the cell drifted between calibration and optimisation, and the
+        relative gap to the second level against the camera noise.
+      referenced_metrics: [energy_gap, replicas_at_minimum_fraction, fit_ground_same, drift_ground_same, level_gap, snr]
