@@ -12,6 +12,7 @@ import pytest
 from conftest import PlanFactory, example_steps
 from lab_executor.devices.fake import FakeBench
 from lab_executor.limits import load_registry
+from lab_executor.record import MAX_FULL_FRAMES
 from lab_executor.result import (
     DECLINED,
     DRY_RUN,
@@ -218,11 +219,44 @@ def test_real_devices_wait_for_a_verified_registry(tmp_path: Path, plan_dir: Pla
     assert run.bench.journal == []
 
 
-def test_captures_need_detector_windows(tmp_path: Path, plan_dir: PlanFactory) -> None:
+def test_captures_without_detector_windows_keep_full_frames(
+    tmp_path: Path, plan_dir: PlanFactory
+) -> None:
+    run, folder = Run(tmp_path), plan_dir(detectors=None, steps=_steps(2, 3))
+    result = run(folder)
+    assert result["status"] == SUCCESS
+    assert result["data"]["windows"] is None
+    assert result["data"]["full_frame"] == "frames/full_000001.npy"
+    assert (folder / "frames" / "full_000001.npy").is_file()
+
+
+def test_too_many_frames_without_detector_windows(tmp_path: Path, plan_dir: PlanFactory) -> None:
+    steps = _steps(*([3] * (MAX_FULL_FRAMES + 1)))
     run = Run(tmp_path)
-    result = run(plan_dir(detectors=None), read=_never)
+    result = run(plan_dir(detectors=None, steps=steps), read=_never)
     assert result["status"] == REJECTED
-    assert any("detector" in e for e in result["errors"])
+    assert any("without detector windows" in e for e in result["errors"])
+    assert run.bench.journal == []
+
+
+def test_a_draft_registry_allows_read_only_plans_on_real_devices(
+    tmp_path: Path, plan_dir: PlanFactory
+) -> None:
+    run = Run(tmp_path)  # devices="real" with the fake bench behind it
+    result = run(plan_dir(steps=_steps(4), detectors=None), read=_never, devices="real")
+    assert result["status"] == SUCCESS
+    assert run.bench.journal == ["laser.open", "laser.status"]
+
+
+def test_status_fields_go_to_the_console_and_the_command_log(
+    tmp_path: Path, plan_dir: PlanFactory
+) -> None:
+    run, folder = Run(tmp_path), plan_dir(steps=_steps(4), detectors=None)
+    run(folder, read=_never)
+    assert "lab_laser.read_status: shutter_open=True" in run.out.getvalue()
+    lines = [json.loads(x) for x in (folder / "commands.jsonl").read_text().splitlines()]
+    assert lines[-1]["status"] == {"shutter_open": True, "emission_on": True, "power_w": 1.25}
+    assert "status" not in lines[0]  # start lines carry none
 
 
 def test_bad_detector_array_is_rejected(tmp_path: Path, plan_dir: PlanFactory) -> None:

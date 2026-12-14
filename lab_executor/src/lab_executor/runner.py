@@ -18,9 +18,10 @@ from typing import Any, Callable, Optional, TextIO
 
 import numpy as np
 
+from lab_executor.devices.base import Status
 from lab_executor.limits import Registry, check_plan
 from lab_executor.plan import Plan, PlanError, Step, load_plan
-from lab_executor.record import CaptureRecorder, CommandLog, RecordError
+from lab_executor.record import MAX_FULL_FRAMES, CaptureRecorder, CommandLog, RecordError
 from lab_executor.result import (
     DECLINED,
     DONE,
@@ -51,15 +52,29 @@ class StepContext:
         plan: Plan,
         recorder: CaptureRecorder,
         sleep: Callable[[float], None],
+        out: TextIO,
     ) -> None:
         self.session = session
         self.plan = plan
         self.recorder = recorder
         self.sleep = sleep
+        self.out = out
+        self.status: Optional[Status] = None  # what the current step read, for the log
+
+    def report(self, step: Step, status: Status) -> None:
+        """Show every field of a status (text too: *IDN?, serial numbers, raw replies)."""
+        self.status = dict(status)
+        fields = ", ".join(f"{k}={v!r}" for k, v in status.items())
+        self.out.write(f"  #{step.index} {step.device_id}.{step.operation}: {fields}\n")
+        self.out.flush()
+
+    def take_status(self) -> Optional[Status]:
+        status, self.status = self.status, None
+        return status
 
 
-def _status(values: dict[str, Any]) -> list[Measurement]:
-    """Numeric and boolean status fields as measurements (text fields stay in the log)."""
+def _status(values: Status) -> list[Measurement]:
+    """Numeric and boolean status fields as measurements (all fields go to the log)."""
     out = []
     for name, value in values.items():
         if isinstance(value, bool):
@@ -95,6 +110,7 @@ def _open_check(ctx: StepContext, step: Step, v: dict[str, Any]) -> list[Measure
     """The SLM was opened before the first step (LUT hash, Create_SDK, geometry, LUT load):
     report the geometry; Delete_SDK follows when the session closes."""
     rows, columns = ctx.session.get_slm().shape()
+    ctx.report(step, {"height_px": rows, "width_px": columns})
     return [Measurement("height", float(rows), "px"), Measurement("width", float(columns), "px")]
 
 
@@ -102,15 +118,24 @@ def _capture(ctx: StepContext, step: Step, v: dict[str, Any]) -> list[Measuremen
     return ctx.recorder.add(step, ctx.session.get_camera().capture())
 
 
+def _read_status(device: Callable[[Session], Any]) -> Handler:
+    def handler(ctx: StepContext, step: Step, v: dict[str, Any]) -> list[Measurement]:
+        values: Status = device(ctx.session).status()
+        ctx.report(step, values)
+        return _status(values)
+
+    return handler
+
+
 HANDLERS: dict[tuple[str, str], Handler] = {
     ("lab_generator", "set_output"): _set_output,
     ("lab_generator", "set_voltage"): _set_voltage,
-    ("lab_generator", "read_status"): lambda c, s, v: _status(c.session.get_generator().status()),
+    ("lab_generator", "read_status"): _read_status(lambda s: s.get_generator()),
     ("lab_slm", "show_mask"): _show_mask,
     ("lab_slm", "open_check"): _open_check,
     ("lab_camera", "capture"): _capture,
-    ("lab_camera", "read_status"): lambda c, s, v: _status(c.session.get_camera().status()),
-    ("lab_laser", "read_status"): lambda c, s, v: _status(c.session.get_laser().status()),
+    ("lab_camera", "read_status"): _read_status(lambda s: s.get_camera()),
+    ("lab_laser", "read_status"): _read_status(lambda s: s.get_laser()),
 }
 
 
@@ -124,17 +149,22 @@ def _check_mask(dtype: Any, shape: tuple[int, ...], slm_shape: tuple[int, int], 
 def _executor_checks(registry: Registry, plan: Plan, session: Session, devices: str) -> list[str]:
     """Checks beyond the registry: things only the executor knows."""
     problems = []
-    if devices == "real" and registry.verified_by is None:
+    if devices == "real" and registry.verified_by is None and needs_confirmation(registry, plan):
+        # lab rule: reading state is unrestricted, so a draft registry allows read-only plans
         problems.append(
-            "the lab registry is an unverified draft (verified_by is empty): real devices "
-            "stay disabled until a person checks it on the bench"
+            "the lab registry is an unverified draft (verified_by is empty): on real devices "
+            "only read-only plans (read_status) run until a person checks it on the bench"
         )
     for step in plan.steps:
         key = (step.device_id, step.operation)
         if key not in HANDLERS and registry.operation(step) is not None:
             problems.append(f"{step.describe()}: this executor cannot run it yet")
-    if any(s.operation == "capture" for s in plan.steps) and plan.detectors is None:
-        problems.append("the plan captures frames but defines no detector windows")
+    captures = sum(1 for s in plan.steps if s.operation == "capture")
+    if plan.detectors is None and captures > MAX_FULL_FRAMES:
+        problems.append(
+            f"the plan captures {captures} frames without detector windows: at most "
+            f"{MAX_FULL_FRAMES} full frames are stored, give detector windows for more"
+        )
     if any(s.device_id == "lab_slm" for s in plan.steps):
         blocked = session.slm_blocked()
         if blocked:
@@ -242,7 +272,7 @@ def execute_plan(
             out.write("План отменён оператором, приборы не тронуты.\n")
             return _finish(result, plan_dir, DECLINED)
 
-    ctx = StepContext(session, plan, recorder, sleep)
+    ctx = StepContext(session, plan, recorder, sleep, out)
     log = CommandLog(plan_dir)
     done = 0
     current: Optional[StepResult] = None
@@ -257,7 +287,7 @@ def execute_plan(
             step_result.measurements = HANDLERS[(step.device_id, step.operation)](ctx, step, values)
             step_result.status = DONE
             step_result.finished_at = now_iso()
-            log.write(step, "end", monotonic())
+            log.write(step, "end", monotonic(), status=ctx.take_status())
             done += 1
             current = None
     except KeyboardInterrupt:
