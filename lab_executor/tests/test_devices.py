@@ -55,10 +55,9 @@ def test_fake_failures_are_injected() -> None:
 
 def test_real_drivers_are_stubs_pointing_to_the_interface_doc() -> None:
     factories = real_factories(load_registry())  # creating a driver opens nothing
-    for make in (factories.camera, factories.generator):
-        with pytest.raises(NotImplementedError, match=DOC):
-            make().open()
-    factories.laser()  # a real driver now: creating it imports nothing
+    with pytest.raises(NotImplementedError, match=DOC):
+        factories.camera().open()
+    factories.laser(), factories.generator()  # real drivers: creating them imports nothing
     assert not {"pyvisa", "serial", "alkusb3"} & set(sys.modules)
 
 

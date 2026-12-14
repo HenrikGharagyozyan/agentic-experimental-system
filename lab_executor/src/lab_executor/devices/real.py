@@ -14,7 +14,7 @@ import hashlib
 import importlib
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from lab_executor.devices.base import DeviceFactories, Frame, Status
 from lab_executor.limits import Registry
@@ -114,26 +114,212 @@ class RealCamera:
 
 
 class RealGenerator:
+    """RIGOL DG812 over VISA (USBTMC): CH1 drives the cell, CH2 is only ever switched off.
+
+    [audit] §1.3 and [audit2] §2, §7:
+    - open: ResourceManager, open_resource (timeout from the registry), *IDN? with model and
+      serial number compared, then :SYST:CHAN:CUR CH1 (the lab's adapter does the same);
+    - every write is followed by *OPC? (must reply "1") and :SYST:ERR? (first field 0);
+    - replies: ON/OFF or 1/0, numbers in plain or scientific notation (2.000000E+01),
+      Hi-Z load reads 9.9E+37;
+    - modulation modes are only read; a voltage is never set while one is on.
+
+    Order rule for set_voltage: with CH1 OFF the whole profile and the amplitude are written
+    first and :OUTP1 ON comes last, never the other way round (otherwise the old, possibly
+    higher voltage would reach the cell for a moment). With CH1 already ON only the
+    amplitude is written; the profile must already read back right.
+    """
+
     def __init__(self, driver: dict[str, Any]) -> None:
         self.driver = driver
+        self.manager: Any = None
+        self.resource: Any = None
+        self.idn: Optional[str] = None
+
+    # --- transport ------------------------------------------------------------------------
+
+    @property
+    def _ch(self) -> int:
+        return int(self.driver["channel"])
+
+    def _query(self, command: str) -> str:
+        if self.resource is None:
+            raise DriverError("generator is not open")
+        try:
+            reply = str(self.resource.query(command))
+        except Exception as exc:  # VisaIOError (timeout, lost USB) and the like
+            raise DriverError(f"generator {command}: {type(exc).__name__}: {exc}") from exc
+        return reply.strip()
+
+    def _write(self, command: str) -> None:
+        """One write, then *OPC? = 1 and :SYST:ERR? = 0, as the lab's adapter does."""
+        if self.resource is None:
+            raise DriverError("generator is not open")
+        try:
+            self.resource.write(command)
+        except Exception as exc:
+            raise DriverError(f"generator {command}: {type(exc).__name__}: {exc}") from exc
+        opc = self._query("*OPC?")
+        if opc != "1":
+            raise DriverError(f"generator {command}: *OPC? replied {opc!r}, expected '1'")
+        error = self._query(":SYST:ERR?")
+        code = error.split(",", 1)[0].strip()
+        if not re.match(r"^[-+]?\d+$", code):
+            raise DriverError(f"generator {command}: unexpected :SYST:ERR? reply {error!r}")
+        if int(code) != 0:
+            raise DriverError(f"generator {command}: the instrument reports {error!r}")
+
+    def _on_off(self, command: str) -> bool:
+        reply = self._query(command)
+        if reply in ("ON", "1"):
+            return True
+        if reply in ("OFF", "0"):
+            return False
+        raise DriverError(f"generator {command}: expected ON/OFF or 1/0, got {reply!r}")
+
+    def _number(self, command: str) -> float:
+        return parse_number(self._query(command), f"generator {command}")
+
+    # --- protocol -------------------------------------------------------------------------
 
     def open(self) -> None:
-        raise _todo("generator open (VISA, *IDN? check)")
+        pyvisa = _vendor("pyvisa")
+        d = self.driver
+        try:
+            self.manager = pyvisa.ResourceManager()
+            self.resource = self.manager.open_resource(str(d["visa_resource"]))
+        except Exception as exc:
+            raise DriverError(
+                f"generator {d['visa_resource']} cannot be opened: {type(exc).__name__}: "
+                f"{exc}. Is another program (LabGate) holding it?"
+            ) from exc
+        self.resource.timeout = int(d["visa_timeout_ms"])
+        self.idn = self._query("*IDN?")
+        check_idn(self.idn, str(d["model"]), str(d["serial_number"]))
+        self._write(f":SYST:CHAN:CUR CH{self._ch}")
+
+    def _modulation(self) -> dict[str, bool]:
+        modes = [m.strip() for m in str(self.driver["modulation_modes"]).split(",") if m.strip()]
+        return {m: self._on_off(f":SOUR{self._ch}:{m}:STAT?") for m in modes}
 
     def status(self) -> Status:
-        raise _todo("generator status")
+        ch = self._ch
+        load = self._number(f":OUTP{ch}:LOAD?")
+        modulation = self._modulation()
+        values: Status = {
+            "idn": self._query("*IDN?"),
+            "ch1_on": self._on_off(":OUTP1?"),
+            "ch2_on": self._on_off(":OUTP2?"),
+            "amplitude_vpp": self._number(f":SOUR{ch}:VOLT?"),
+            "frequency_hz": self._number(f":SOUR{ch}:FREQ?"),
+            "offset_v": self._number(f":SOUR{ch}:VOLT:OFFS?"),
+            "load_ohm": load,
+            "load_hiz": self._is_hiz(load),
+            "function": self._query(f":SOUR{ch}:FUNC?"),
+            "amplitude_unit": self._query(f":SOUR{ch}:VOLT:UNIT?"),
+            "modulation_off": not any(modulation.values()),
+        }
+        for mode, on in modulation.items():
+            values[f"mod_{mode.lower().replace(':', '_')}_on"] = on
+        return values
+
+    def _is_hiz(self, load_ohm: float) -> bool:
+        hiz = float(self.driver["load_hiz_readback_ohm"])
+        return abs(load_ohm - hiz) <= hiz * 1e-6
 
     def set_output(self, enabled: bool) -> None:
-        raise _todo("generator set_output")
+        ch = self._ch
+        self._write(f":OUTP{ch} {'ON' if enabled else 'OFF'}")
+        if self._on_off(f":OUTP{ch}?") != enabled:
+            raise DriverError(f"generator CH{ch} did not switch {'on' if enabled else 'off'}")
 
     def set_voltage(self, amplitude_vpp: float, frequency_hz: float) -> None:
-        raise _todo("generator set_voltage")
+        d, ch = self.driver, self._ch
+        on_now = [m for m, on in self._modulation().items() if on]
+        if on_now:
+            raise DriverError(
+                f"generator modulation {', '.join(on_now)} is on: the waveform is not the plain "
+                "sine profile; the operator switches it off, the executor never does"
+            )
+        if self._on_off(f":OUTP{ch}?"):  # already ON: only the amplitude changes
+            self._check_profile(frequency_hz)
+            self._write(f":SOUR{ch}:VOLT {amplitude_vpp:.9g}")
+        else:  # OFF: profile and amplitude first, ON last (never the other way round)
+            self._write(f":OUTP{ch}:LOAD {d['load']}")
+            self._write(f":SOUR{ch}:FUNC {d['function']}")
+            self._write(f":SOUR{ch}:VOLT:UNIT {d['amplitude_unit']}")
+            self._write(f":SOUR{ch}:VOLT:OFFS {float(d['offset_v']):.9g}")
+            self._write(f":SOUR{ch}:FREQ {frequency_hz:.9g}")
+            self._write(f":SOUR{ch}:VOLT {amplitude_vpp:.9g}")
+            self._check_profile(frequency_hz)
+            self._check_amplitude(amplitude_vpp)
+            self._write(f":OUTP{ch} ON")
+        if not self._on_off(f":OUTP{ch}?"):
+            raise DriverError(f"generator CH{ch} reads OFF after switching it on")
+        self._check_profile(frequency_hz)
+        self._check_amplitude(amplitude_vpp)
+
+    def _check_profile(self, frequency_hz: float) -> None:
+        d, ch = self.driver, self._ch
+        problems = []
+        function = self._query(f":SOUR{ch}:FUNC?")
+        if function != str(d["function"]):
+            problems.append(f"waveform {function!r}, expected {d['function']!r}")
+        unit = self._query(f":SOUR{ch}:VOLT:UNIT?")
+        if unit != str(d["amplitude_unit"]):
+            problems.append(f"unit {unit!r}, expected {d['amplitude_unit']!r}")
+        offset = self._number(f":SOUR{ch}:VOLT:OFFS?")
+        if abs(offset - float(d["offset_v"])) > float(d["readback_tolerance_offset_v"]):
+            problems.append(f"offset {offset} V, expected {d['offset_v']} V")
+        load = self._number(f":OUTP{ch}:LOAD?")
+        if str(d["load"]) == "INF" and not self._is_hiz(load):
+            problems.append(f"load {load} Ohm, expected Hi-Z")
+        frequency = self._number(f":SOUR{ch}:FREQ?")
+        if abs(frequency - frequency_hz) > float(d["readback_tolerance_hz"]):
+            problems.append(f"frequency {frequency} Hz, expected {frequency_hz} Hz")
+        if problems:
+            raise DriverError("generator readback: " + "; ".join(problems))
+
+    def _check_amplitude(self, amplitude_vpp: float) -> None:
+        ch = self._ch
+        amplitude = self._number(f":SOUR{ch}:VOLT?")
+        if abs(amplitude - amplitude_vpp) > float(self.driver["readback_tolerance_vpp"]):
+            raise DriverError(
+                f"generator readback: amplitude {amplitude} Vpp, expected {amplitude_vpp} Vpp"
+            )
 
     def outputs_off(self) -> Status:
-        raise _todo("generator outputs_off (CH1 and CH2 OFF, readback)")
+        """CH1 and CH2 OFF, both read back. Both writes are tried even if one fails."""
+        errors = []
+        for channel in (1, 2):
+            try:
+                self._write(f":OUTP{channel} OFF")
+            except DriverError as exc:
+                errors.append(str(exc))
+        states: Status = {}
+        for channel in (1, 2):
+            try:
+                states[f"ch{channel}_on"] = self._on_off(f":OUTP{channel}?")
+            except DriverError as exc:
+                errors.append(str(exc))
+        if errors or any(states.values()):
+            raise DriverError(f"generator outputs not confirmed OFF: {states} {errors}")
+        return states
 
     def close(self) -> None:
-        raise _todo("generator close")
+        """Release the VISA resource and manager; never sends a command."""
+        resource, manager = self.resource, self.manager
+        self.resource = self.manager = None
+        errors = []
+        for name, handle in (("resource", resource), ("resource manager", manager)):
+            if handle is None:
+                continue
+            try:
+                handle.close()
+            except Exception as exc:
+                errors.append(f"{name}: {type(exc).__name__}: {exc}")
+        if errors:
+            raise DriverError("generator close: " + "; ".join(errors))
 
 
 class RealLaser:
