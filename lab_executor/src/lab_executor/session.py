@@ -30,7 +30,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from pathlib import Path
 from typing import Any, Callable, Optional, TextIO, TypeVar
 
-from lab_executor.devices.base import Camera, DeviceFactories, Generator, Laser, Slm, Status
+from lab_executor.devices.base import Camera, DeviceFactories, Generator, Laser, Slm
 from lab_executor.result import now_iso
 
 SLM_FLAG = "slm_needs_reboot"

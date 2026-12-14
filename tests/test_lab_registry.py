@@ -62,14 +62,15 @@ def test_only_status_queries_are_read_only(lab_registry: YamlDeviceRegistry) -> 
         (0.1, "Vpp", []),
         (12.0, "Vpp", []),
         (12.01, "Vpp", ["out_of_range"]),
-        (0.0, "Vpp", ["out_of_range"]),  # zero is CH1 OFF: set_output(enabled=false)
+        (0.0, "Vpp", ["out_of_range"]),  # zero is CH1 OFF: output_off
+        (0.01, "Vpp", ["out_of_range"]),  # the lowering floor is the procedure's, not a command's
         (6.0, "V", ["wrong_unit"]),  # never converted
     ],
 )
 def test_generator_amplitude_range(
     lab_registry: YamlDeviceRegistry, amplitude: float, unit: str, codes: list[str]
 ) -> None:
-    assert _codes(lab_registry, "lab_generator", "set_voltage", amplitude=(amplitude, unit)) == (
+    assert _codes(lab_registry, "lab_generator", "go_to_voltage", amplitude=(amplitude, unit)) == (
         codes
     )
 
@@ -77,9 +78,9 @@ def test_generator_amplitude_range(
 @pytest.mark.parametrize(
     ("frequency", "unit", "codes"),
     [
-        (1000.0, "Hz", []),
-        (20000.0, "Hz", []),
-        (25000.0, "Hz", ["out_of_range"]),
+        (7000.0, "Hz", []),  # the lab: 7 kHz, fixed
+        (6999.0, "Hz", ["out_of_range"]),
+        (20000.0, "Hz", ["out_of_range"]),
         (7.0, "kHz", ["wrong_unit"]),
     ],
 )
@@ -89,18 +90,36 @@ def test_generator_frequency_range(
     codes_got = _codes(
         lab_registry,
         "lab_generator",
-        "set_voltage",
+        "go_to_voltage",
         amplitude=(3.0, "Vpp"),
         frequency=(frequency, unit),
     )
     assert codes_got == codes
 
 
-def test_set_voltage_defaults_7_khz_and_two_minutes(lab_registry: YamlDeviceRegistry) -> None:
-    assert lab_registry.defaults("lab_generator", "set_voltage") == {
+def test_go_to_voltage_defaults_7_khz_and_two_minutes(lab_registry: YamlDeviceRegistry) -> None:
+    assert lab_registry.defaults("lab_generator", "go_to_voltage") == {
         "frequency": 7000.0,
         "dwell": 120.0,
     }
+
+
+def test_the_voltage_changes_only_by_the_lab_rule(lab_registry: YamlDeviceRegistry) -> None:
+    generator = lab_registry.get_device("lab_generator")
+    assert generator is not None
+    assert {op.name for op in generator.operations} == {
+        "read_status",
+        "output_off",
+        "go_to_voltage",
+    }
+    for removed in ("set_voltage", "set_output"):  # no path around the rule
+        assert _codes(lab_registry, "lab_generator", removed) == ["unknown_operation"]
+    driver = dict(generator.driver)
+    assert (driver["lowering_off_s"], driver["lowering_floor_vpp"], driver["lowering_floor_s"]) == (
+        60.0,
+        0.01,
+        30.0,
+    )
 
 
 def test_camera_settings_are_not_commands(lab_registry: YamlDeviceRegistry) -> None:

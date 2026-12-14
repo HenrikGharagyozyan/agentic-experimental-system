@@ -196,8 +196,12 @@ GGS, но не `lab_multistart`. Недопустимое значение са�
     `executor.json`. После аварийного завершения `serve` не открывает приборы сам: его
     перезапускает оператор.
 - **Что умеет сейчас.** Только примитивные команды реестра `lab.yaml`: генератор
-  (`set_output`, `set_voltage` с частотой, `read_status`), лазер (`read_status`), камера
-  (`capture`, `read_status`), SLM (`show_mask`).
+  (`output_off`, `go_to_voltage`, `read_status`), лазер (`read_status`), камера
+  (`capture`, `read_status`), SLM (`show_mask`, `open_check`). Напряжение на стенде
+  меняется только по правилу лаборатории (`go_to_voltage`): ветку (с OFF / вверх / вниз
+  через OFF 60 с и 0,01 Vpp 30 с / без изменений) выбирает executor по readback
+  генератора. Частота фиксирована, 7 кГц. В симуляции у `sim_generator` пока прежние
+  `set_output` / `set_voltage` (см. DEVLOG, «на потом»).
   - `procedures.*` дают явную ошибку.
   - `show_mask` из `execute()` тоже даёт ошибку: в `DeviceCommand` нет массивов. Маски
     передаёт нижний уровень `run_plan(steps, arrays)` — через него пойдёт процедура TM.

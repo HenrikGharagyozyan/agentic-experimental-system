@@ -48,9 +48,14 @@ class Camera(Protocol):
 
 
 class Generator(Protocol):
+    """Driver primitives. Plans never call them directly: the voltage changes only through
+    voltage.go_to_voltage (the lab's rule), the output goes off through output_off."""
+
     def open(self) -> None: ...
 
-    def status(self) -> Status: ...
+    def status(self) -> Status:
+        """Readback; changes nothing. Always has ch1_on, ch2_on (bool), amplitude_vpp and
+        frequency_hz (CH1, float): the voltage rule chooses its branch from them."""
 
     def set_output(self, enabled: bool) -> None:
         """Switch CH1 on or off and read it back."""

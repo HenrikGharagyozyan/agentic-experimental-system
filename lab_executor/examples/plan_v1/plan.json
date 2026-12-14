@@ -4,16 +4,15 @@
   "run_id": "20261213-101500-ab12",
   "batch_id": "it03-b001",
   "created_at": "2026-12-13T10:15:00.000+04:00",
-  "registry_sha256": "ab117b9e76c9d62d8b658276a3d35a031ce49bde6822a1666fe5cf7a7d136063",
+  "registry_sha256": "9b862f86a27732bd9f0ce1cc05e0e986c179e6eab51a62063db7c017b83cde6c",
   "detectors": {"centres": "detectors.npy", "half_window_px": 1.5},
   "steps": [
     {
       "index": 0,
       "step_id": "s1",
       "device_id": "lab_generator",
-      "operation": "set_output",
+      "operation": "output_off",
       "parameters": {
-        "enabled": {"value": false, "unit": null},
         "dwell": {"value": 120.0, "unit": "s"}
       },
       "arrays": {}
@@ -22,7 +21,7 @@
       "index": 1,
       "step_id": "s1",
       "device_id": "lab_generator",
-      "operation": "set_voltage",
+      "operation": "go_to_voltage",
       "parameters": {
         "amplitude": {"value": 3.0, "unit": "Vpp"},
         "frequency": {"value": 7000.0, "unit": "Hz"},

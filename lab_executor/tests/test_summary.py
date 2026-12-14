@@ -15,10 +15,11 @@ from lab_executor.summary import ask, confirmed, needs_confirmation, print_dry_r
 def test_summary_groups_the_example_plan() -> None:
     text = summarize(load_registry(), load_plan(EXAMPLE_PLAN))
     assert "шагов 5, меняют состояние приборов: 4" in text
-    assert "Генератор: CH1 OFF, ждать 2 мин 0 с -> CH1 3.0 Vpp, 7000.0 Hz, ON" in text
+    # the plan switches CH1 off first, so the voltage rule's branch is known: from OFF
+    assert "Генератор: CH1 OFF, ждать 2 мин 0 с -> CH1 ON 3.0 Vpp, ждать 2 мин 0 с" in text
     assert "SLM: показать масок: 1" in text and "Камера: снять кадров: 1" in text
     assert "Только чтение состояния: 1 (lab_laser)" in text
-    assert "Выдержки по плану: 4 мин 0 с" in text
+    assert "Выдержки по плану: до 4 мин 0 с" in text
     assert "ЧЕРНОВИК" in text
 
 
@@ -59,6 +60,6 @@ def test_dry_run_lists_resolved_commands() -> None:
     print_dry_run(load_registry(), load_plan(EXAMPLE_PLAN), out)
     text = out.getvalue()
     assert "приборы не открываются" in text
-    assert "#1 lab_generator.set_voltage(amplitude=3.0, frequency=7000.0, dwell=120.0)" in text
+    assert "#1 lab_generator.go_to_voltage(amplitude=3.0, frequency=7000.0, dwell=120.0)" in text
     assert "#2 lab_slm.show_mask(mask=masks/0002.npy)  [меняет состояние]" in text
     assert "#4 lab_laser.read_status()  [чтение]" in text

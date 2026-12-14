@@ -96,6 +96,7 @@ def test_example_plan_runs_in_order_and_records_data(tmp_path: Path, plan_dir: P
         "laser.open",
         "slm.open",
         "generator.set_output(False)",
+        "generator.status",  # the voltage rule reads the generator back first
         "generator.set_voltage(3.0, 7000.0)",
         "slm.show",
         "camera.capture",
@@ -111,6 +112,10 @@ def test_example_plan_runs_in_order_and_records_data(tmp_path: Path, plan_dir: P
     assert np.load(folder / "windows.npy").shape == (1, 16)
     voltage = result["steps"][1]["measurements"]
     assert voltage == [
+        {"name": "branch_from_off", "value": 1.0, "unit": None},
+        {"name": "output_on_before", "value": 0.0, "unit": None},
+        {"name": "amplitude_before", "value": 0.0, "unit": "Vpp"},
+        {"name": "frequency_before", "value": 0.0, "unit": "Hz"},
         {"name": "amplitude", "value": 3.0, "unit": "Vpp"},
         {"name": "frequency", "value": 7000.0, "unit": "Hz"},
     ]

@@ -41,6 +41,7 @@ from lab_executor.result import (
 )
 from lab_executor.session import Session, wait
 from lab_executor.summary import ask, confirmed, needs_confirmation, print_dry_run
+from lab_executor.voltage import GENERATOR, GO_TO_VOLTAGE, VoltageRule, go_to_voltage
 
 Handler = Callable[["StepContext", Step, dict[str, Any]], list[Measurement]]
 
@@ -49,12 +50,14 @@ class StepContext:
     def __init__(
         self,
         session: Session,
+        registry: Registry,
         plan: Plan,
         recorder: CaptureRecorder,
         sleep: Callable[[float], None],
         out: TextIO,
     ) -> None:
         self.session = session
+        self.registry = registry
         self.plan = plan
         self.recorder = recorder
         self.sleep = sleep
@@ -84,18 +87,34 @@ def _status(values: Status) -> list[Measurement]:
     return out
 
 
-def _set_output(ctx: StepContext, step: Step, v: dict[str, Any]) -> list[Measurement]:
-    enabled = bool(v["enabled"])
-    ctx.session.get_generator().set_output(enabled)
+def _output_off(ctx: StepContext, step: Step, v: dict[str, Any]) -> list[Measurement]:
+    ctx.session.get_generator().set_output(False)
     wait(float(v.get("dwell", 0.0)), ctx.sleep)
-    return [Measurement("output_enabled", 1.0 if enabled else 0.0)]
+    return [Measurement("output_enabled", 0.0)]
 
 
-def _set_voltage(ctx: StepContext, step: Step, v: dict[str, Any]) -> list[Measurement]:
+def _go_to_voltage(ctx: StepContext, step: Step, v: dict[str, Any]) -> list[Measurement]:
+    """The lab's rule (voltage.py): the branch comes from the generator's readback."""
     amplitude, frequency = float(v["amplitude"]), float(v["frequency"])
-    ctx.session.get_generator().set_voltage(amplitude, frequency)
-    wait(float(v.get("dwell", 0.0)), ctx.sleep)
-    return [Measurement("amplitude", amplitude, "Vpp"), Measurement("frequency", frequency, "Hz")]
+    rule = VoltageRule.from_registry(ctx.registry)
+    branch, before = go_to_voltage(
+        ctx.session.get_generator(), rule, amplitude, frequency, float(v["dwell"]), ctx.sleep
+    )
+    ctx.report(step, {"branch": branch, **{f"before_{k}": x for k, x in before.items()}})
+    return [
+        Measurement(f"branch_{branch}", 1.0),
+        Measurement("output_on_before", 1.0 if before.get("ch1_on") is True else 0.0),
+        *[
+            Measurement(name, float(before[key]), unit)
+            for name, key, unit in (
+                ("amplitude_before", "amplitude_vpp", "Vpp"),
+                ("frequency_before", "frequency_hz", "Hz"),
+            )
+            if isinstance(before.get(key), (int, float)) and not isinstance(before[key], bool)
+        ],
+        Measurement("amplitude", amplitude, "Vpp"),
+        Measurement("frequency", frequency, "Hz"),
+    ]
 
 
 def _show_mask(ctx: StepContext, step: Step, v: dict[str, Any]) -> list[Measurement]:
@@ -128,8 +147,8 @@ def _read_status(device: Callable[[Session], Any]) -> Handler:
 
 
 HANDLERS: dict[tuple[str, str], Handler] = {
-    ("lab_generator", "set_output"): _set_output,
-    ("lab_generator", "set_voltage"): _set_voltage,
+    ("lab_generator", "output_off"): _output_off,
+    ("lab_generator", "go_to_voltage"): _go_to_voltage,
     ("lab_generator", "read_status"): _read_status(lambda s: s.get_generator()),
     ("lab_slm", "show_mask"): _show_mask,
     ("lab_slm", "open_check"): _open_check,
@@ -159,6 +178,11 @@ def _executor_checks(registry: Registry, plan: Plan, session: Session, devices: 
         key = (step.device_id, step.operation)
         if key not in HANDLERS and registry.operation(step) is not None:
             problems.append(f"{step.describe()}: this executor cannot run it yet")
+    if any(s.device_id == GENERATOR and s.operation == GO_TO_VOLTAGE for s in plan.steps):
+        try:
+            VoltageRule.from_registry(registry)
+        except (KeyError, TypeError) as exc:
+            problems.append(f"the registry lacks a setting of the voltage rule: {exc!r}")
     captures = sum(1 for s in plan.steps if s.operation == "capture")
     if plan.detectors is None and captures > MAX_FULL_FRAMES:
         problems.append(
@@ -272,7 +296,7 @@ def execute_plan(
             out.write("План отменён оператором, приборы не тронуты.\n")
             return _finish(result, plan_dir, DECLINED)
 
-    ctx = StepContext(session, plan, recorder, sleep, out)
+    ctx = StepContext(session, registry, plan, recorder, sleep, out)
     log = CommandLog(plan_dir)
     done = 0
     current: Optional[StepResult] = None

@@ -61,7 +61,7 @@ def _cmd(device: str, op: str, step: str = "s1", **params: tuple[Any, str | None
     )
 
 
-VOLTAGE = _cmd("lab_generator", "set_voltage", amplitude=(3.0, "Vpp"), dwell=(0.0, "s"))
+VOLTAGE = _cmd("lab_generator", "go_to_voltage", amplitude=(3.0, "Vpp"), dwell=(0.0, "s"))
 LASER = _cmd("lab_laser", "read_status", step="s2")
 
 StepOutcome = Callable[[LabStep], dict[str, Any]]
@@ -145,7 +145,7 @@ def _backend(
 
 def test_the_published_examples_parse() -> None:
     plan = LabPlan.model_validate_json((EXAMPLES / "plan_v1" / PLAN_FILE).read_text("utf-8"))
-    assert [s.operation for s in plan.steps][:2] == ["set_output", "set_voltage"]
+    assert [s.operation for s in plan.steps][:2] == ["output_off", "go_to_voltage"]
     result = LabResult.model_validate_json((EXAMPLES / "result_v1.json").read_text("utf-8"))
     assert result.status == "PARTIAL" and result.steps[3].status == "failed"
 
@@ -221,7 +221,7 @@ def test_plan_folder_needs_every_referenced_array(tmp_path: Path, sha: str) -> N
     [
         (_cmd("procedures", "calibrate"), "only primitive commands"),
         (_cmd("lab_slm", "show_mask"), "needs a mask array"),
-        (_cmd("lab_generator", "set_voltage", amplitude=(12.5, "Vpp")), "safety validator"),
+        (_cmd("lab_generator", "go_to_voltage", amplitude=(12.5, "Vpp")), "safety validator"),
         (_cmd("lab_laser", "set_power", power=(1.5, "W")), "safety validator"),
     ],
 )

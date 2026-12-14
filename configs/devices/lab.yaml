@@ -96,7 +96,7 @@ devices:
       - name: show_mask
         description: >-
           Display one phase mask. The mask is a uint8 array file attached to the plan step,
-          not a parameter.
+          not a parameter; codes 0-255 are phases 0-2pi ([answers] §8).
         parameters: []
       - name: open_check
         description: >-
@@ -144,13 +144,15 @@ devices:
   - device_id: lab_generator
     kind: generator
     description: >-
-      Function generator driving the liquid-crystal cell (RIGOL DG812, CH1, sine).
+      Function generator driving the liquid-crystal cell (RIGOL DG812, CH1, sine, fixed
+      7 kHz). An amplifier x25 sits between the generator and the cell: 0-12 Vpp at the
+      generator is 0-300 V at the cell ([answers] §8); every command is in generator Vpp.
       OFF means the CH1 output is switched off, not 0.1 Vpp and not a disconnected cell
-      ([answers] §4); in the lab's code zero volts is CH1 OFF ([audit] §1.3), so 0 Vpp is
-      set_output(enabled=false), not set_voltage. Amplifier, real load and the voltage at
-      the cell are unknown ([audit] §1.3). Cell reset by the lab: OFF 2 min -> voltage ->
-      wait 2 min ([answers] §4). On an error or Ctrl+C the executor switches CH1 and CH2
-      off and reads both back.
+      ([answers] §4): output_off. The voltage changes only by go_to_voltage, which follows
+      the lab's rule ([answers] §8): from OFF or upwards directly; downwards through CH1
+      OFF 60 s and 0.01 Vpp 30 s first. The cell is stable at any voltage after the dwell
+      ([answers] §8). A normal end of a session leaves CH1 as it is (question 34); an
+      error or Ctrl+C switches CH1 and CH2 off and reads both back.
     driver:
       # [audit] §1.3: December resource and *IDN? of 10 Dec 2026
       # "Rigol Technologies,DG812,DG8A265103083,00.02.06.00.01"; the executor compares
@@ -172,27 +174,33 @@ devices:
       readback_tolerance_hz: 1.0
       readback_tolerance_offset_v: 0.001
       load_hiz_readback_ohm: 9.9e+37
+      # [answers] §8: lowering the voltage: CH1 OFF, wait 60 s, CH1 ON at 0.01 Vpp, wait
+      # 30 s, then the new voltage. Fixed values of the procedure, never command parameters
+      # (the commands' own minimum stays 0.1 Vpp)
+      lowering_off_s: 60.0
+      lowering_floor_vpp: 0.01
+      lowering_floor_s: 30.0
     operations:
       - name: read_status
         description: "Query identity, amplitude, frequency, waveform, load and both output states; changes nothing."
         read_only: true
         parameters: []
-      - name: set_output
-        description: "Switch the CH1 output on or off, then wait dwell seconds."
+      - name: output_off
+        description: "Switch the CH1 output off (read back), then wait dwell seconds."
         parameters:
-          - {name: enabled, kind: bool}
           # dwell is a software wait of our system, not a device fact; 1 h cap is our policy
-          - {name: dwell, kind: float, unit: s, minimum: 0.0, maximum: 3600.0, required: false, default: 0.0, description: "wait after switching (settling of the cell)"}
-      - name: set_voltage
+          - {name: dwell, kind: float, unit: s, minimum: 0.0, maximum: 3600.0, required: false, default: 0.0, description: "wait after switching off (settling of the cell)"}
+      - name: go_to_voltage
         description: >-
-          Set the CH1 sine amplitude and frequency, switch the output on and wait dwell
-          seconds before anything else is measured.
+          Bring CH1 to the amplitude by the lab's rule, from the generator's readback: if
+          the output is off or the amplitude is higher, set it (CH1 ON) and wait dwell; if
+          it is lower, CH1 OFF 60 s -> 0.01 Vpp 30 s -> the amplitude -> wait dwell; if it
+          is already there, nothing is sent and nothing is waited.
         parameters:
           # [answers] §4: working range up to 12 Vpp; [audit] §1.3: with the output ON the
-          # lab's code accepts amplitudes from 0.1 Vpp, zero is CH1 OFF
+          # lab's code accepts amplitudes from 0.1 Vpp, zero is CH1 OFF (output_off)
           - {name: amplitude, kind: float, unit: Vpp, minimum: 0.1, maximum: 12.0}
-          # [audit] §1.3: the lab's runs used 1, 5, 7, 10, 15 and 20 kHz; the cycle and RC
-          # series ran at 7 kHz
-          - {name: frequency, kind: float, unit: Hz, minimum: 1000.0, maximum: 20000.0, required: false, default: 7000.0}
+          # [answers] §8: 7 kHz, fixed; no other frequency is used
+          - {name: frequency, kind: float, unit: Hz, minimum: 7000.0, maximum: 7000.0, required: false, default: 7000.0}
           # [answers] §4: a 2 min wait is enough (default 120 s)
           - {name: dwell, kind: float, unit: s, minimum: 0.0, maximum: 3600.0, required: false, default: 120.0, description: "wait after the change (the lab: 2 min is enough)"}

@@ -11,6 +11,17 @@ from typing import Callable, Optional, TextIO
 
 from lab_executor.limits import Registry
 from lab_executor.plan import Plan, Step
+from lab_executor.voltage import (
+    DOWN,
+    FROM_OFF,
+    GENERATOR,
+    GO_TO_VOLTAGE,
+    OUTPUT_OFF,
+    UNCHANGED,
+    UP,
+    VoltageRule,
+    predict_branches,
+)
 
 ANSWER = "yes"
 _MAX_GENERATOR_LINES = 8
@@ -28,15 +39,53 @@ def _duration(seconds: float) -> str:
     return f"{minutes} мин {rest} с" if minutes else f"{rest} с"
 
 
-def _generator(registry: Registry, step: Step) -> str:
+def _generator_steps(registry: Registry, plan: Plan) -> list[tuple[Step, Optional[str]]]:
+    """The plan's generator steps with the voltage rule's branch where the plan tells it."""
+    steps = [s for s in plan.steps if s.device_id == GENERATOR]
+    if not any(s.operation == GO_TO_VOLTAGE for s in steps):
+        return [(s, None) for s in steps]
+    rule = VoltageRule.from_registry(registry)
+    branches = predict_branches(rule, [(s.operation, registry.resolved(s)) for s in steps])
+    return list(zip(steps, branches))
+
+
+def _generator(registry: Registry, step: Step, branch: Optional[str]) -> str:
     values = registry.resolved(step)
     wait = float(values.get("dwell", 0.0))
     tail = f", ждать {_duration(wait)}" if wait else ""
-    if step.operation == "set_output":
-        return ("CH1 ON" if values["enabled"] else "CH1 OFF") + tail
-    if step.operation == "set_voltage":
-        return f"CH1 {values['amplitude']} Vpp, {values['frequency']} Hz, ON{tail}"
-    return step.operation
+    if step.operation == OUTPUT_OFF:
+        return "CH1 OFF" + tail
+    if step.operation != GO_TO_VOLTAGE:
+        return step.operation
+    rule = VoltageRule.from_registry(registry)
+    target = f"{values['amplitude']} Vpp"
+    lowering = (
+        f"OFF {_duration(rule.off_s)} -> {rule.floor_vpp} Vpp {_duration(rule.floor_s)} -> {target}"
+    )
+    if branch == UNCHANGED:
+        return f"{target} (уже установлено: без команд и без выдержки)"
+    if branch == DOWN:
+        return f"понижение: {lowering}{tail}"
+    if branch == UP:
+        return f"повышение: {target}{tail}"
+    if branch == FROM_OFF:
+        return f"CH1 ON {target}{tail}"
+    return f"{target} [по readback: если ниже текущего — {lowering}; иначе сразу]{tail}"
+
+
+def _planned_waits(registry: Registry, plan: Plan) -> float:
+    """All planned waits; a go_to_voltage of unknown direction counts as a lowering."""
+    generator = {s.index: b for s, b in _generator_steps(registry, plan)}
+    total = 0.0
+    rule: Optional[VoltageRule] = None
+    for step in plan.steps:
+        dwell = float(registry.resolved(step).get("dwell", 0.0))
+        if step.device_id == GENERATOR and step.operation == GO_TO_VOLTAGE:
+            rule = rule or VoltageRule.from_registry(registry)
+            total += rule.waits(generator[step.index], dwell)
+        else:
+            total += dwell
+    return total
 
 
 def summarize(registry: Registry, plan: Plan) -> str:
@@ -45,9 +94,9 @@ def summarize(registry: Registry, plan: Plan) -> str:
         f"План {plan.run_id} / пачка {plan.batch_id}: шагов {len(plan.steps)}, "
         f"меняют состояние приборов: {len(changing)}.",
     ]
-    generator = [s for s in plan.steps if s.device_id == "lab_generator" and s in changing]
+    generator = [(s, b) for s, b in _generator_steps(registry, plan) if s in changing]
     if generator:
-        parts = [_generator(registry, s) for s in generator[:_MAX_GENERATOR_LINES]]
+        parts = [_generator(registry, s, b) for s, b in generator[:_MAX_GENERATOR_LINES]]
         more = len(generator) - _MAX_GENERATOR_LINES
         lines.append(
             "  Генератор: " + " -> ".join(parts) + (f" -> ... ещё {more}" if more > 0 else "")
@@ -63,9 +112,13 @@ def summarize(registry: Registry, plan: Plan) -> str:
     if reads:
         devices = ", ".join(sorted({s.device_id for s in reads}))
         lines.append(f"  Только чтение состояния: {len(reads)} ({devices})")
-    waits = sum(float(registry.resolved(s).get("dwell", 0.0)) for s in plan.steps)
+    waits = _planned_waits(registry, plan)
     if waits:
-        lines.append(f"  Выдержки по плану: {_duration(waits)} (без времени съёмки)")
+        lines.append(
+            f"  Выдержки по плану: до {_duration(waits)} (без времени съёмки; смена "
+            "напряжения, направление которой известно только по readback, считается "
+            "понижением)"
+        )
     lines.append("  Лазер не включается и не выключается этой программой.")
     if registry.verified_by is None:
         lines.append("  Реестр приборов: ЧЕРНОВИК, на стенде не проверен.")
