@@ -55,6 +55,8 @@ def summarize(registry: Registry, plan: Plan) -> str:
     counts = Counter((s.device_id, s.operation) for s in plan.steps)
     if counts[("lab_slm", "show_mask")]:
         lines.append(f"  SLM: показать масок: {counts[('lab_slm', 'show_mask')]}")
+    if counts[("lab_slm", "open_check")]:
+        lines.append("  SLM: открыть SDK (с загрузкой LUT) и закрыть, без масок (проверка)")
     if counts[("lab_camera", "capture")]:
         lines.append(f"  Камера: снять кадров: {counts[('lab_camera', 'capture')]}")
     reads = [s for s in plan.steps if registry.is_read_only(s)]

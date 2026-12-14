@@ -315,3 +315,40 @@ def test_ctrl_c_during_a_dwell_shuts_down_then_stops(tmp_path: Path, plan_dir: P
     assert result["shutdown"]["reason"] == "Ctrl+C"
     assert not run.bench.ch1_on
     assert run.session.closed
+
+
+def _open_check_plan(plan_dir: PlanFactory) -> Path:
+    step = {
+        "index": 0,
+        "step_id": "slm_check",
+        "device_id": "lab_slm",
+        "operation": "open_check",
+        "parameters": {},
+        "arrays": {},
+    }
+    return plan_dir(steps=[step], detectors=None)
+
+
+def test_slm_open_check_opens_and_closes_without_a_mask(
+    tmp_path: Path, plan_dir: PlanFactory
+) -> None:
+    run = Run(tmp_path, FakeBench(slm_shape=(1152, 1920)))
+    result = run(_open_check_plan(plan_dir), close_after=True)
+    assert result["status"] == SUCCESS
+    assert result["operator"]["asked"]  # Create_SDK and the LUT load act on the SLM
+    assert run.bench.journal == ["slm.open", "slm.close"]
+    assert result["steps"][0]["measurements"] == [
+        {"name": "height", "value": 1152.0, "unit": "px"},
+        {"name": "width", "value": 1920.0, "unit": "px"},
+    ]
+    assert "без масок" in run.out.getvalue()
+
+
+def test_the_slm_flag_blocks_the_open_check_too(tmp_path: Path, plan_dir: PlanFactory) -> None:
+    run = Run(tmp_path)
+    (tmp_path / "state").mkdir()
+    (tmp_path / "state" / SLM_FLAG).write_text('{"reason": "Delete_SDK failed"}\n')
+    result = run(_open_check_plan(plan_dir), read=_never)
+    assert result["status"] == REJECTED
+    assert any("reboot" in e for e in result["errors"])
+    assert run.bench.journal == []

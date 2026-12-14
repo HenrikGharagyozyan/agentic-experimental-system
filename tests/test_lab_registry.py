@@ -126,8 +126,26 @@ def test_driver_settings_from_the_audit(lab_registry: YamlDeviceRegistry) -> Non
     assert generator["serial_number"] == "DG8A265103083"
     assert str(generator["visa_resource"]).endswith("::DG8A265103083::INSTR")
     assert generator["load"] == "INF"  # a string, not YAML's float infinity
+    assert generator["readback_tolerance_offset_v"] == 0.001
+    assert generator["load_hiz_readback_ohm"] == 9.9e37
+    camera = driver("lab_camera")
+    assert (camera["camera_index"], camera["poll_interval_ms"], camera["rearm_pause_ms"]) == (
+        0,
+        1,
+        120,
+    )
+    assert (camera["min_trigger_interval_ms"], camera["trigger_interval_margin_ms"]) == (38, 5)
     assert driver("lab_camera")["serial_number"] == "A0805E3B"
     laser = driver("lab_laser")
     assert (laser["port"], laser["baud_rate"], laser["line_ending"]) == ("COM1", 19200, "\r\n")
     # unknown in the audits, so not in the registry
     assert "serial_number" not in slm and "serial_number" not in laser
+
+
+def test_slm_open_check_needs_no_mask_and_is_confirmed(lab_registry: YamlDeviceRegistry) -> None:
+    slm = lab_registry.get_device("lab_slm")
+    assert slm is not None
+    ops = {op.name: op for op in slm.operations}
+    assert set(ops) == {"show_mask", "open_check"}
+    assert not ops["open_check"].parameters
+    assert not ops["open_check"].read_only  # Create_SDK and the LUT load act on the SLM

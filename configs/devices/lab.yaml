@@ -98,6 +98,13 @@ devices:
           Display one phase mask. The mask is a uint8 array file attached to the plan step,
           not a parameter.
         parameters: []
+      - name: open_check
+        description: >-
+          Bench check without a mask: open the SDK session (LUT hash, Create_SDK, geometry
+          compared with the registry, the registry's LUT loaded) and report the geometry;
+          the session closes it (Delete_SDK). Writes no image. Not read-only: opening the
+          SDK and loading the LUT act on the SLM, so the operator confirms it.
+        parameters: []
 
   - device_id: lab_camera
     kind: camera
@@ -111,10 +118,17 @@ devices:
       serial_number: A0805E3B
       # [audit] §2: December profiles use the software trigger
       trigger: software
-      # [audit] §2: the working acquisition polls the buffer for up to 1.2 s and makes up
-      # to three attempts
+      # [audit] §1.2: the lab's scripts select the camera by index 0
+      camera_index: 0
+      # [audit] §2: the working acquisition polls the buffer every 1 ms for up to 1.2 s and
+      # makes up to three attempts; between attempts acquisition OFF, 120 ms, ON, 120 ms
       frame_timeout_s: 1.2
+      poll_interval_ms: 1
       capture_attempts: 3
+      rearm_pause_ms: 120
+      # [audit] §2: triggers at least max(38 ms, 1/fps + 5 ms) apart
+      min_trigger_interval_ms: 38
+      trigger_interval_margin_ms: 5
     operations:
       - name: read_status
         description: "Query serial number, ROI, acquisition state and frame counter; changes nothing."
@@ -152,9 +166,12 @@ devices:
       function: SIN
       amplitude_unit: VPP
       offset_v: 0.0
-      # [audit] §1.3: readback check of the December code
+      # [audit] §1.3: readback check of the December code: +-0.002 Vpp, +-1 Hz, offset zero
+      # within 0.001 V; a load readback of 9.9e+37 Ohm is the lab code's sign of Hi-Z (INF)
       readback_tolerance_vpp: 0.002
       readback_tolerance_hz: 1.0
+      readback_tolerance_offset_v: 0.001
+      load_hiz_readback_ohm: 9.9e+37
     operations:
       - name: read_status
         description: "Query identity, amplitude, frequency, waveform, load and both output states; changes nothing."

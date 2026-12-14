@@ -57,6 +57,12 @@
             "name": "show_mask",
             "parameters": [],
             "read_only": false
+          },
+          {
+            "description": "Bench check without a mask: open the SDK session (LUT hash, Create_SDK, geometry compared with the registry, the registry's LUT loaded) and report the geometry; the session closes it (Delete_SDK). Writes no image. Not read-only: opening the SDK and loading the LUT act on the SLM, so the operator confirms it.",
+            "name": "open_check",
+            "parameters": [],
+            "read_only": false
           }
         ]
       },
@@ -64,10 +70,15 @@
         "description": "Mono camera (Alkeria Celera, alkusb3). Exposure, ROI, frame rate and gain are not set by our system: their limits are unknown ([audit] §2), the operator configures the camera and we only capture with a software trigger.",
         "device_id": "lab_camera",
         "driver": {
+          "camera_index": 0,
           "capture_attempts": 3,
           "frame_timeout_s": 1.2,
+          "min_trigger_interval_ms": 38,
+          "poll_interval_ms": 1,
+          "rearm_pause_ms": 120,
           "serial_number": "A0805E3B",
-          "trigger": "software"
+          "trigger": "software",
+          "trigger_interval_margin_ms": 5
         },
         "kind": "camera",
         "operations": [
@@ -93,9 +104,11 @@
           "channel": 1,
           "function": "SIN",
           "load": "INF",
+          "load_hiz_readback_ohm": 9.9e+37,
           "model": "DG812",
           "offset_v": 0.0,
           "readback_tolerance_hz": 1.0,
+          "readback_tolerance_offset_v": 0.001,
           "readback_tolerance_vpp": 0.002,
           "serial_number": "DG8A265103083",
           "visa_resource": "USB0::0x1AB1::0x0643::DG8A265103083::INSTR",

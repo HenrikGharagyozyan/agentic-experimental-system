@@ -4,7 +4,7 @@
   "run_id": "20261213-101500-ab12",
   "batch_id": "it03-b001",
   "created_at": "2026-12-13T10:15:00.000+04:00",
-  "registry_sha256": "49215bfc89649a35726aafad5f2d75240b655a5432d743b84de54dc832d796b2",
+  "registry_sha256": "ab117b9e76c9d62d8b658276a3d35a031ce49bde6822a1666fe5cf7a7d136063",
   "detectors": {"centres": "detectors.npy", "half_window_px": 1.5},
   "steps": [
     {
