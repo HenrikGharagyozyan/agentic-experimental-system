@@ -1,0 +1,50 @@
+{
+  "format": "expsys.lab_result",
+  "format_version": 1,
+  "run_id": "check-20261215-132001",
+  "batch_id": "camera",
+  "executor": {
+    "version": "0.1.0",
+    "python": "3.9.19",
+    "devices": "real",
+    "dry_run": false
+  },
+  "status": "FAILED",
+  "operator": {
+    "asked": false,
+    "answer": null,
+    "answered_at": null
+  },
+  "started_at": "2026-12-15T13:20:01.018+04:00",
+  "finished_at": "2026-12-15T13:20:02.195+04:00",
+  "steps": [
+    {
+      "index": 0,
+      "step_id": "camera_0",
+      "device_id": "lab_camera",
+      "operation": "read_status",
+      "status": "skipped",
+      "started_at": null,
+      "finished_at": null,
+      "measurements": [],
+      "error": null
+    }
+  ],
+  "errors": [
+    "UserWarning: (InvalidOperationException) Camera not connected."
+  ],
+  "data": {
+    "windows": null,
+    "captures": null,
+    "full_frame": null
+  },
+  "shutdown": {
+    "reason": "error: UserWarning: (InvalidOperationException) Camera not connected.",
+    "at": "2026-12-15T13:20:02.193+04:00",
+    "actions": {
+      "generator_outputs_off": "not opened in this session",
+      "camera_closed": "done"
+    },
+    "operator_notice": null
+  }
+}

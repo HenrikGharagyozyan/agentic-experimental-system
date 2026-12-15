@@ -1,0 +1,64 @@
+{
+  "format": "expsys.lab_result",
+  "format_version": 1,
+  "run_id": "check-20261215-131916",
+  "batch_id": "laser",
+  "executor": {
+    "version": "0.1.0",
+    "python": "3.9.19",
+    "devices": "real",
+    "dry_run": false
+  },
+  "status": "SUCCESS",
+  "operator": {
+    "asked": false,
+    "answer": null,
+    "answered_at": null
+  },
+  "started_at": "2026-12-15T13:19:16.199+04:00",
+  "finished_at": "2026-12-15T13:19:16.367+04:00",
+  "steps": [
+    {
+      "index": 0,
+      "step_id": "laser_0",
+      "device_id": "lab_laser",
+      "operation": "read_status",
+      "status": "done",
+      "started_at": "2026-12-15T13:19:16.243+04:00",
+      "finished_at": "2026-12-15T13:19:16.367+04:00",
+      "measurements": [
+        {
+          "name": "shutter_open",
+          "value": 1.0,
+          "unit": null
+        },
+        {
+          "name": "emission_on",
+          "value": 1.0,
+          "unit": null
+        },
+        {
+          "name": "power_w",
+          "value": 1.252,
+          "unit": null
+        }
+      ],
+      "error": null
+    }
+  ],
+  "errors": [],
+  "data": {
+    "windows": null,
+    "captures": null,
+    "full_frame": null
+  },
+  "shutdown": {
+    "reason": "end of run",
+    "at": "2026-12-15T13:19:16.367+04:00",
+    "actions": {
+      "generator_outputs_off": "not opened in this session",
+      "laser_port_closed": "done"
+    },
+    "operator_notice": null
+  }
+}

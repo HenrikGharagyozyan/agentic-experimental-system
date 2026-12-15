@@ -1,0 +1,2 @@
+{"t_wall": "2026-12-15T15:01:21.987+04:00", "t_mono": 315033.062, "index": 0, "step_id": "frame_0", "device": "lab_camera", "operation": "capture", "params": {}, "arrays": {}, "phase": "start", "detail": null}
+{"t_wall": "2026-12-15T15:01:22.592+04:00", "t_mono": 315033.671, "index": 0, "step_id": "frame_0", "device": "lab_camera", "operation": "capture", "params": {}, "arrays": {}, "phase": "end", "detail": null}

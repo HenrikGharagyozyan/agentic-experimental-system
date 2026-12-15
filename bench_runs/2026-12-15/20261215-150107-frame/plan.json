@@ -1,0 +1,19 @@
+{
+  "format": "expsys.lab_plan",
+  "format_version": 1,
+  "run_id": "check-20261215-150107",
+  "batch_id": "frame",
+  "created_at": "2026-12-15T15:01:07.688+04:00",
+  "registry_sha256": "518c4612383d1206f4c13f19ae533e3cf1ba06ef4cb6353d7222af1ce91b0d92",
+  "detectors": null,
+  "steps": [
+    {
+      "index": 0,
+      "step_id": "frame_0",
+      "device_id": "lab_camera",
+      "operation": "capture",
+      "parameters": {},
+      "arrays": {}
+    }
+  ]
+}

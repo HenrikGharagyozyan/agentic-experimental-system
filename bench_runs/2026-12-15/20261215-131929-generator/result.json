@@ -1,0 +1,139 @@
+{
+  "format": "expsys.lab_result",
+  "format_version": 1,
+  "run_id": "check-20261215-131929",
+  "batch_id": "generator",
+  "executor": {
+    "version": "0.1.0",
+    "python": "3.9.19",
+    "devices": "real",
+    "dry_run": false
+  },
+  "status": "SUCCESS",
+  "operator": {
+    "asked": false,
+    "answer": null,
+    "answered_at": null
+  },
+  "started_at": "2026-12-15T13:19:29.961+04:00",
+  "finished_at": "2026-12-15T13:19:34.946+04:00",
+  "steps": [
+    {
+      "index": 0,
+      "step_id": "generator_0",
+      "device_id": "lab_generator",
+      "operation": "read_status",
+      "status": "done",
+      "started_at": "2026-12-15T13:19:30.129+04:00",
+      "finished_at": "2026-12-15T13:19:34.941+04:00",
+      "measurements": [
+        {
+          "name": "ch1_on",
+          "value": 1.0,
+          "unit": null
+        },
+        {
+          "name": "ch2_on",
+          "value": 0.0,
+          "unit": null
+        },
+        {
+          "name": "amplitude_vpp",
+          "value": 2.5,
+          "unit": null
+        },
+        {
+          "name": "frequency_hz",
+          "value": 7000.0,
+          "unit": null
+        },
+        {
+          "name": "offset_v",
+          "value": 0.0,
+          "unit": null
+        },
+        {
+          "name": "load_ohm",
+          "value": 9.9e+37,
+          "unit": null
+        },
+        {
+          "name": "load_hiz",
+          "value": 1.0,
+          "unit": null
+        },
+        {
+          "name": "modulation_off",
+          "value": 1.0,
+          "unit": null
+        },
+        {
+          "name": "mod_burs_on",
+          "value": 0.0,
+          "unit": null
+        },
+        {
+          "name": "mod_swe_on",
+          "value": 0.0,
+          "unit": null
+        },
+        {
+          "name": "mod_am_on",
+          "value": 0.0,
+          "unit": null
+        },
+        {
+          "name": "mod_ask_on",
+          "value": 0.0,
+          "unit": null
+        },
+        {
+          "name": "mod_fm_on",
+          "value": 0.0,
+          "unit": null
+        },
+        {
+          "name": "mod_fsk_on",
+          "value": 0.0,
+          "unit": null
+        },
+        {
+          "name": "mod_pm_on",
+          "value": 0.0,
+          "unit": null
+        },
+        {
+          "name": "mod_psk_on",
+          "value": 0.0,
+          "unit": null
+        },
+        {
+          "name": "mod_pwm_on",
+          "value": 0.0,
+          "unit": null
+        },
+        {
+          "name": "mod_volt_coup_on",
+          "value": 0.0,
+          "unit": null
+        }
+      ],
+      "error": null
+    }
+  ],
+  "errors": [],
+  "data": {
+    "windows": null,
+    "captures": null,
+    "full_frame": null
+  },
+  "shutdown": {
+    "reason": "end of run",
+    "at": "2026-12-15T13:19:34.946+04:00",
+    "actions": {
+      "generator_outputs_off": "not touched: a normal end keeps the cell's state (question 34)",
+      "generator_closed": "done"
+    },
+    "operator_notice": null
+  }
+}

@@ -1,0 +1,4 @@
+{"t_wall": "2026-12-15T15:10:10.505+04:00", "t_mono": 315561.578, "index": 0, "step_id": "mask_0", "device": "lab_slm", "operation": "show_mask", "params": {}, "arrays": {"mask": "masks/uniform_0.npy"}, "phase": "start", "detail": null}
+{"t_wall": "2026-12-15T15:10:10.571+04:00", "t_mono": 315561.656, "index": 0, "step_id": "mask_0", "device": "lab_slm", "operation": "show_mask", "params": {}, "arrays": {"mask": "masks/uniform_0.npy"}, "phase": "end", "detail": null}
+{"t_wall": "2026-12-15T15:10:10.571+04:00", "t_mono": 315561.656, "index": 1, "step_id": "mask_1", "device": "lab_camera", "operation": "capture", "params": {}, "arrays": {}, "phase": "start", "detail": null}
+{"t_wall": "2026-12-15T15:10:11.299+04:00", "t_mono": 315562.375, "index": 1, "step_id": "mask_1", "device": "lab_camera", "operation": "capture", "params": {}, "arrays": {}, "phase": "end", "detail": null}

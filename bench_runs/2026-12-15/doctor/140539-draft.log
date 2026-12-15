@@ -1,0 +1,17 @@
+Проверка лабораторного ПК (приборы не открываются):
+  ok    Python 3.9                     3.9.19, C:\ProgramData\anaconda3\envs\myenv\python.exe
+  ok    окружение myenv                C:\ProgramData\anaconda3\envs\myenv
+  ok    права администратора           да
+  ok    numpy 1.26.4                   1.26.4
+  ok    import alkusb3                 версия не указана
+  ok    import pyvisa                  1.14.1
+  ok    import serial                  3.5
+  ok    реестр lab.json                4 приборов, sha256 e906bfad2227...
+  FAIL  реестр проверен (verified_by)  черновик: на реальных приборах только read_status
+  ok    DLL Blink                      C:\Program Files\Meadowlark Optics\Blink OverDrive Plus\SDK\Blink_C_wrapper.dll
+  ok    файл LUT                       C:\Program Files\Meadowlark Optics\Blink OverDrive Plus\LUT Files\slm5855_at532_PCIe.LUT, sha256 совпадает
+  ok    генератор виден в VISA         USB0::0x1AB1::0x0643::DG8A265103083::INSTR
+  ok    порт лазера в системе          COM1
+  ok    нет флага slm_needs_reboot     нет
+  ok    нет блокировки executor        нет
+Не пройдено проверок: 1.

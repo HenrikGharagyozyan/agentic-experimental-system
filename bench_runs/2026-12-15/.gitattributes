@@ -1,0 +1,4 @@
+# Preserve the original bytes of the executor and doctor records on all platforms.
+*.json -text whitespace=trailing-space,cr-at-eol
+*.jsonl -text whitespace=trailing-space,cr-at-eol
+*.log -text whitespace=trailing-space,cr-at-eol

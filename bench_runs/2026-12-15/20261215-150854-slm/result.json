@@ -1,0 +1,59 @@
+{
+  "format": "expsys.lab_result",
+  "format_version": 1,
+  "run_id": "check-20261215-150854",
+  "batch_id": "slm",
+  "executor": {
+    "version": "0.1.0",
+    "python": "3.9.19",
+    "devices": "real",
+    "dry_run": false
+  },
+  "status": "SUCCESS",
+  "operator": {
+    "asked": true,
+    "answer": "yes\n",
+    "answered_at": "2026-12-15T15:08:57.335+04:00"
+  },
+  "started_at": "2026-12-15T15:08:54.333+04:00",
+  "finished_at": "2026-12-15T15:08:57.809+04:00",
+  "steps": [
+    {
+      "index": 0,
+      "step_id": "slm_0",
+      "device_id": "lab_slm",
+      "operation": "open_check",
+      "status": "done",
+      "started_at": "2026-12-15T15:08:57.806+04:00",
+      "finished_at": "2026-12-15T15:08:57.806+04:00",
+      "measurements": [
+        {
+          "name": "height",
+          "value": 1152.0,
+          "unit": "px"
+        },
+        {
+          "name": "width",
+          "value": 1920.0,
+          "unit": "px"
+        }
+      ],
+      "error": null
+    }
+  ],
+  "errors": [],
+  "data": {
+    "windows": null,
+    "captures": null,
+    "full_frame": null
+  },
+  "shutdown": {
+    "reason": "end of run",
+    "at": "2026-12-15T15:08:57.808+04:00",
+    "actions": {
+      "generator_outputs_off": "not opened in this session",
+      "slm_closed": "done"
+    },
+    "operator_notice": null
+  }
+}

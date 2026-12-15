@@ -1,0 +1,2 @@
+{"t_wall": "2026-12-15T15:08:57.806+04:00", "t_mono": 315488.89, "index": 0, "step_id": "slm_0", "device": "lab_slm", "operation": "open_check", "params": {}, "arrays": {}, "phase": "start", "detail": null}
+{"t_wall": "2026-12-15T15:08:57.806+04:00", "t_mono": 315488.89, "index": 0, "step_id": "slm_0", "device": "lab_slm", "operation": "open_check", "params": {}, "arrays": {}, "phase": "end", "detail": null, "status": {"height_px": 1152, "width_px": 1920}}

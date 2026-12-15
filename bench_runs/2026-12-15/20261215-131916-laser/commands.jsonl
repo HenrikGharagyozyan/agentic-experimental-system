@@ -1,0 +1,2 @@
+{"t_wall": "2026-12-15T13:19:16.243+04:00", "t_mono": 308907.328, "index": 0, "step_id": "laser_0", "device": "lab_laser", "operation": "read_status", "params": {}, "arrays": {}, "phase": "start", "detail": null}
+{"t_wall": "2026-12-15T13:19:16.367+04:00", "t_mono": 308907.453, "index": 0, "step_id": "laser_0", "device": "lab_laser", "operation": "read_status", "params": {}, "arrays": {}, "phase": "end", "detail": null, "status": {"raw_S": "1", "shutter_open": true, "raw_L": "1", "emission_on": true, "raw_P": "1.252", "power_w": 1.252}}

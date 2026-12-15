@@ -1,0 +1,2 @@
+{"t_wall": "2026-12-15T14:37:05.790+04:00", "t_mono": 313576.875, "index": 0, "step_id": "frame_0", "device": "lab_camera", "operation": "capture", "params": {}, "arrays": {}, "phase": "start", "detail": null}
+{"t_wall": "2026-12-15T14:37:05.793+04:00", "t_mono": 313576.875, "index": 0, "step_id": "frame_0", "device": "lab_camera", "operation": "capture", "params": {}, "arrays": {}, "phase": "error", "detail": "UserWarning: (InvalidOperationException) Live was already been started by another application."}
