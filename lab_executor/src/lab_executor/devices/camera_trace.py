@@ -9,6 +9,8 @@ import traceback
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from lab_executor.result import now_iso
+
 
 def _loaded_camera_dll() -> Optional[str]:
     if os.name != "nt":
@@ -45,6 +47,8 @@ class CameraTrace:
     def event(self, event: str, **details: Any) -> None:
         if self.path is None:
             return
+        if event == "stage":
+            details["started_at"] = now_iso()
         try:
             with self.path.open("a", encoding="utf-8") as stream:
                 stream.write(json.dumps(dict(event=event, t_mono_ns=time.monotonic_ns(),

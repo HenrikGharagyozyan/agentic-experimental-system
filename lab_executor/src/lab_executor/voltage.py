@@ -19,8 +19,9 @@ lab_generator), never command parameters.
 """
 
 import math
+from contextlib import nullcontext
 from dataclasses import dataclass
-from typing import Callable, Optional
+from typing import Callable, ContextManager, Optional
 
 from lab_executor.devices.base import Generator, Status
 from lab_executor.limits import Registry
@@ -132,19 +133,33 @@ def go_to_voltage(
     frequency_hz: float,
     dwell_s: float,
     sleep: Callable[[float], None],
+    *,
+    expected_branch: Optional[str] = None,
+    stage: Callable[[str], ContextManager[None]] = lambda name: nullcontext(),
 ) -> tuple[str, Status]:
     """Apply the rule; returns the branch taken and the readback it was chosen from."""
-    before = generator.status()
-    branch = choose_branch(rule, before, target_vpp)
+    with stage("branch_readback"):
+        before = generator.status()
+        branch = choose_branch(rule, before, target_vpp)
+        if expected_branch is not None and branch != expected_branch:
+            raise VoltageRuleError(
+                f"reviewed branch {expected_branch}, observed {branch}: {before}"
+            )
     if branch == UNCHANGED:
         return branch, before
     if branch == DOWN:
-        generator.set_output(False)
-        _wait(rule.off_s, sleep)
-        generator.set_voltage(rule.floor_vpp, frequency_hz)
-        _wait(rule.floor_s, sleep)
-    generator.set_voltage(target_vpp, frequency_hz)
-    _wait(dwell_s, sleep)
+        with stage("ch1_off"):
+            generator.set_output(False)
+        with stage("off_hold"):
+            _wait(rule.off_s, sleep)
+        with stage("set_floor"):
+            generator.set_voltage(rule.floor_vpp, frequency_hz)
+        with stage("floor_hold"):
+            _wait(rule.floor_s, sleep)
+    with stage("set_target"):
+        generator.set_voltage(target_vpp, frequency_hz)
+    with stage("target_hold"):
+        _wait(dwell_s, sleep)
     return branch, before
 
 

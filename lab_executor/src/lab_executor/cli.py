@@ -4,6 +4,7 @@
     python -m lab_executor serve QUEUE_DIR [--devices real|fake] [--poll S]
     python -m lab_executor doctor
     python -m lab_executor check generator|laser|camera|frame|slm|mask|floor [--dry-run]
+    python -m lab_executor check registration --vpp 15 --return-vpp 0.5
 
 ``doctor`` checks the PC (Python, packages, SDK files, VISA and COM lists, registry,
 state folder) and opens no device. ``check`` writes one small plan for a step-by-step
@@ -37,6 +38,8 @@ from lab_executor.doctor import print_table, run_checks
 from lab_executor.fsutil import write_json_atomic
 from lab_executor.limits import DEFAULT_REGISTRY, Registry, RegistryFileError, load_registry
 from lab_executor.lock import ExecutorLock, LockBusy
+from lab_executor.registration import Registration
+from lab_executor.voltage import VoltageRule
 from lab_executor.result import (
     DECLINED,
     DRY_RUN,
@@ -76,7 +79,9 @@ _STATUS_EXIT = {
 }
 
 
-def make_factories(devices: str, registry: Registry) -> DeviceFactories:
+def make_factories(
+    devices: str, registry: Registry, *, bench_geometry: bool = False
+) -> DeviceFactories:
     """Real drivers or the in-memory fakes (tests replace this function)."""
     if devices == "real":
         from lab_executor.devices.real import real_factories
@@ -84,6 +89,9 @@ def make_factories(devices: str, registry: Registry) -> DeviceFactories:
         return real_factories(registry)
     from lab_executor.devices.fake import FakeBench
 
+    if bench_geometry:
+        slm = registry.devices["lab_slm"].driver
+        return FakeBench(slm_shape=(int(slm["height_px"]), int(slm["width_px"]))).factories()
     return FakeBench().factories()
 
 
@@ -116,6 +124,10 @@ def _parser() -> argparse.ArgumentParser:
     common(serve)
     check = commands.add_parser("check", help="one small plan for a bench check, run like run")
     check.add_argument("what", choices=CHECKS)
+    check.add_argument("--vpp", type=float, help="registration target amplitude in generator Vpp")
+    check.add_argument(
+        "--return-vpp", type=float, help="registration final amplitude in generator Vpp"
+    )
     check.add_argument("--dry-run", action="store_true", help="print the commands, touch nothing")
     common(check)
     doctor = commands.add_parser("doctor", help="check this PC; opens no device")
@@ -174,6 +186,11 @@ def _run(
             dry_run=args.dry_run,
             close_after=True,
             sleep=sleep,
+            registration=(
+                Registration(args.plan_dir)
+                if getattr(args, "what", None) == "registration"
+                else None
+            ),
         )
     except BaseException as exc:  # unexpected error or Ctrl+C: nothing stays open
         _safe_close(session, f"{type(exc).__name__}: {exc}", emergency=True)
@@ -317,12 +334,34 @@ def main(
         return EXIT_SETUP
 
     slm_driver = registry.devices.get("lab_slm")
-    open_timeout = float(slm_driver.driver.get("open_timeout_s", 60.0)) if slm_driver else 60.0
-    session = Session(
-        make_factories(args.devices, registry), args.state_dir, out, slm_open_timeout_s=open_timeout
-    )
+    registration = getattr(args, "what", None) == "registration"
     if args.command == "check":
-        args.plan_dir = write_check_plan(args.what, registry, args.state_dir)
+        if not registration and (args.vpp is not None or args.return_vpp is not None):
+            out.write("--vpp and --return-vpp apply only to check registration.\n")
+            return EXIT_USAGE
+        args.vpp = 15.0 if args.vpp is None else args.vpp
+        args.return_vpp = 0.5 if args.return_vpp is None else args.return_vpp
+        if registration:
+            rule = VoltageRule.from_registry(registry)
+            if not (
+                rule.min_vpp <= args.return_vpp < args.vpp <= rule.max_vpp
+                and args.vpp - args.return_vpp > rule.tolerance_vpp
+            ):
+                out.write(
+                    "Registration requires two distinct in-range voltages with a lowering return.\n"
+                )
+                return EXIT_REJECTED
+    open_timeout = float(slm_driver.driver.get("open_timeout_s", 60.0)) if slm_driver else 60.0
+    factories = (
+        make_factories(args.devices, registry, bench_geometry=True)
+        if registration and args.devices == "fake"
+        else make_factories(args.devices, registry)
+    )
+    session = Session(factories, args.state_dir, out, slm_open_timeout_s=open_timeout)
+    if args.command == "check":
+        args.plan_dir = write_check_plan(
+            args.what, registry, args.state_dir, args.vpp, args.return_vpp
+        )
         out.write(f"План проверки «{args.what}»: {args.plan_dir}\n")
     try:
         with ExecutorLock(args.state_dir):

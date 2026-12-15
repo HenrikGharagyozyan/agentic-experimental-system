@@ -7,14 +7,16 @@
     run the steps in order; the first failure stops the plan (later steps: skipped)
     -> result.json (always, also after Ctrl+C)
 
-Nothing touches a device before the plan has passed every check and, if it changes device
-state, the operator has typed "yes". An error or Ctrl+C after that shuts the session down
+Plans are validated before opening devices. Registration queries the generator before
+confirmation to show the operator the actual voltage branch. Writes require "yes".
+An error or Ctrl+C after that shuts the session down
 (session.Session.close): generator outputs off, camera and SLM closed, laser untouched.
 """
 
 import time
+from contextlib import nullcontext
 from pathlib import Path
-from typing import Any, Callable, Optional, TextIO
+from typing import Any, Callable, ContextManager, Optional, TextIO
 
 import numpy as np
 
@@ -22,6 +24,7 @@ from lab_executor.devices.base import Status
 from lab_executor.limits import Registry, check_plan
 from lab_executor.plan import Plan, PlanError, Step, load_plan
 from lab_executor.record import MAX_FULL_FRAMES, CaptureRecorder, CommandLog, RecordError
+from lab_executor.registration import FRAMES_PER_MASK, MASK_ZONES, Registration
 from lab_executor.result import (
     DECLINED,
     DONE,
@@ -41,7 +44,14 @@ from lab_executor.result import (
 )
 from lab_executor.session import Session, wait
 from lab_executor.summary import ask, confirmed, needs_confirmation, print_dry_run
-from lab_executor.voltage import GENERATOR, GO_TO_VOLTAGE, VoltageRule, go_to_voltage
+from lab_executor.voltage import (
+    DOWN,
+    GENERATOR,
+    GO_TO_VOLTAGE,
+    UNCHANGED,
+    VoltageRule,
+    go_to_voltage,
+)
 
 Handler = Callable[["StepContext", Step, dict[str, Any]], list[Measurement]]
 
@@ -55,6 +65,7 @@ class StepContext:
         recorder: CaptureRecorder,
         sleep: Callable[[float], None],
         out: TextIO,
+        registration: Optional[Registration] = None,
     ) -> None:
         self.session = session
         self.registry = registry
@@ -62,7 +73,11 @@ class StepContext:
         self.recorder = recorder
         self.sleep = sleep
         self.out = out
+        self.registration = registration
         self.status: Optional[Status] = None  # what the current step read, for the log
+
+    def stage(self, name: str) -> ContextManager[None]:
+        return self.registration.stage(name) if self.registration else nullcontext()
 
     def report(self, step: Step, status: Status) -> None:
         """Show every field of a status (text too: *IDN?, serial numbers, raw replies)."""
@@ -97,9 +112,22 @@ def _go_to_voltage(ctx: StepContext, step: Step, v: dict[str, Any]) -> list[Meas
     """The lab's rule (voltage.py): the branch comes from the generator's readback."""
     amplitude, frequency = float(v["amplitude"]), float(v["frequency"])
     rule = VoltageRule.from_registry(ctx.registry)
+    expected = None
+    if ctx.registration:
+        expected = ctx.registration.branch if step.step_id == "reach_target" else DOWN
     branch, before = go_to_voltage(
-        ctx.session.get_generator(), rule, amplitude, frequency, float(v["dwell"]), ctx.sleep
+        ctx.session.get_generator(),
+        rule,
+        amplitude,
+        frequency,
+        float(v["dwell"]),
+        ctx.sleep,
+        expected_branch=expected,
+        stage=lambda name: ctx.stage(f"{step.step_id}.{name}"),
     )
+    if ctx.registration and branch == UNCHANGED:
+        with ctx.stage("reach_target.hold_at_existing_voltage"):
+            wait(float(v["dwell"]), ctx.sleep)
     ctx.report(step, {"branch": branch, **{f"before_{k}": x for k, x in before.items()}})
     return [
         Measurement(f"branch_{branch}", 1.0),
@@ -123,6 +151,8 @@ def _show_mask(ctx: StepContext, step: Step, v: dict[str, Any]) -> list[Measurem
     _check_mask(mask.dtype, mask.shape, slm.shape(), step.arrays["mask"])
     slm.show(mask)
     ctx.session.last_mask_write = monotonic()
+    if ctx.registration:
+        ctx.registration.mask_name = Path(step.arrays["mask"]).stem
     return []
 
 
@@ -141,16 +171,27 @@ def _capture(ctx: StepContext, step: Step, v: dict[str, Any]) -> list[Measuremen
         settle_ms = ctx.registry.devices["lab_camera"].driver["post_mask_settle_ms"]
         if type(settle_ms) is not int or settle_ms < 0:
             raise ValueError("camera post_mask_settle_ms must be a nonnegative integer")
-        wait(settle_ms / 1000 - (monotonic() - written), ctx.sleep)
-    frame = camera.capture(after_mask=written is not None)
+        with ctx.stage(f"{step.step_id}.post_mask_settle"):
+            wait(settle_ms / 1000 - (monotonic() - written), ctx.sleep)
+    with ctx.stage(f"{step.step_id}.camera_read"):
+        frame = camera.capture(after_mask=written is not None)
     ctx.session.last_mask_write = None
-    return ctx.recorder.add(step, frame)
+    with ctx.stage(f"{step.step_id}.save"):
+        measurements = ctx.recorder.add(step, frame)
+        if ctx.registration:
+            ctx.registration.frame(step.index, frame.image)
+    return measurements
 
 
 def _read_status(device: Callable[[Session], Any]) -> Handler:
     def handler(ctx: StepContext, step: Step, v: dict[str, Any]) -> list[Measurement]:
         values: Status = device(ctx.session).status()
         ctx.report(step, values)
+        if ctx.registration and step.device_id == GENERATOR:
+            target = ctx.registry.resolved(ctx.plan.steps[step.index - 1])["amplitude"]
+            ctx.registration.verify(
+                step.step_id, values, VoltageRule.from_registry(ctx.registry), float(target)
+            )
         return _status(values)
 
     return handler
@@ -175,7 +216,13 @@ def _check_mask(dtype: Any, shape: tuple[int, ...], slm_shape: tuple[int, int], 
         raise ValueError(f"mask {ref}: shape {tuple(shape)}, the SLM reports {tuple(slm_shape)}")
 
 
-def _executor_checks(registry: Registry, plan: Plan, session: Session, devices: str) -> list[str]:
+def _executor_checks(
+    registry: Registry,
+    plan: Plan,
+    session: Session,
+    devices: str,
+    max_full_frames: int = MAX_FULL_FRAMES,
+) -> list[str]:
     """Checks beyond the registry: things only the executor knows."""
     problems = []
     if devices == "real" and registry.verified_by is None and needs_confirmation(registry, plan):
@@ -194,10 +241,10 @@ def _executor_checks(registry: Registry, plan: Plan, session: Session, devices: 
         except (KeyError, TypeError) as exc:
             problems.append(f"the registry lacks a setting of the voltage rule: {exc!r}")
     captures = sum(1 for s in plan.steps if s.operation == "capture")
-    if plan.detectors is None and captures > MAX_FULL_FRAMES:
+    if plan.detectors is None and captures > max_full_frames:
         problems.append(
             f"the plan captures {captures} frames without detector windows: at most "
-            f"{MAX_FULL_FRAMES} full frames are stored, give detector windows for more"
+            f"{max_full_frames} full frames are stored, give detector windows for more"
         )
     if any(s.device_id == "lab_slm" for s in plan.steps):
         blocked = session.slm_blocked()
@@ -242,9 +289,13 @@ def _open_devices(ctx: StepContext) -> None:
                 _check_mask(dtype, shape, slm_shape, step.arrays["mask"])
 
 
-def _finish(result: Result, plan_dir: Path, status: str) -> Result:
+def _finish(
+    result: Result, plan_dir: Path, status: str, registration: Optional[Registration]
+) -> Result:
     result.status = status
     result.write(plan_dir)
+    if registration:
+        registration.save(status, final=True)
     return result
 
 
@@ -259,6 +310,7 @@ def execute_plan(
     dry_run: bool = False,
     close_after: bool = False,
     sleep: Callable[[float], None] = time.sleep,
+    registration: Optional[Registration] = None,
 ) -> Result:
     """Run one plan folder; always leaves result.json in it (Ctrl+C is re-raised after)."""
     started = now_iso()
@@ -267,13 +319,14 @@ def execute_plan(
     except PlanError as exc:
         result = Result(plan_dir.name, plan_dir.name, devices, dry_run, started)
         result.errors.append(str(exc))
-        return _finish(result, plan_dir, REJECTED)
+        return _finish(result, plan_dir, REJECTED, registration)
 
     result = Result(plan.run_id, plan.batch_id, devices, dry_run, started)
     result.steps = [StepResult(s.index, s.step_id, s.device_id, s.operation) for s in plan.steps]
     problems = check_plan(registry, plan)
     if not problems:
-        problems = _executor_checks(registry, plan, session, devices)
+        limit = len(MASK_ZONES) * FRAMES_PER_MASK if registration else MAX_FULL_FRAMES
+        problems = _executor_checks(registry, plan, session, devices, limit)
     recorder: Optional[CaptureRecorder] = None
     if not problems:
         try:
@@ -283,65 +336,99 @@ def execute_plan(
     if problems or recorder is None:
         result.errors.extend(problems)
         out.write("План отклонён, приборы не тронуты:\n" + "".join(f"  - {p}\n" for p in problems))
-        return _finish(result, plan_dir, REJECTED)
+        return _finish(result, plan_dir, REJECTED, registration)
 
     if dry_run:
         print_dry_run(registry, plan, out)
         for step_result in result.steps:
             step_result.status = STEP_DRY_RUN
-        return _finish(result, plan_dir, DRY_RUN)
+        return _finish(result, plan_dir, DRY_RUN, registration)
+
+    ctx = StepContext(session, registry, plan, recorder, sleep, out, registration)
+    summary = None
+    if registration:
+        try:
+            with ctx.stage("initial_generator_readback"):
+                summary = registration.describe(registry, plan, session.get_generator().status())
+            registration.save("AWAITING_CONFIRMATION")
+        except (Exception, KeyboardInterrupt) as exc:
+            reason = f"initial generator readback: {type(exc).__name__}: {exc}"
+            result.errors.append(reason)
+            out.write(reason + "\n")
+            result.shutdown = session.close(reason, emergency=False)  # no writes before yes
+            _finish(result, plan_dir, FAILED, registration)
+            if isinstance(exc, KeyboardInterrupt):
+                raise
+            return result
 
     if needs_confirmation(registry, plan):
         result.operator_asked = True
         try:
-            answer = ask(registry, plan, read, out)
+            with ctx.stage("operator_confirmation"):
+                answer = ask(registry, plan, read, out, summary)
         except KeyboardInterrupt:  # Ctrl+C at the question: a "no", then stop the executor
             result.operator_answered_at = now_iso()
             result.errors.append("interrupted by the operator (Ctrl+C) at the confirmation")
-            _finish(result, plan_dir, DECLINED)
+            if registration:
+                result.shutdown = session.close("confirmation interrupted", emergency=False)
+            _finish(result, plan_dir, DECLINED, registration)
             raise
         result.operator_answer = answer
         result.operator_answered_at = now_iso()
         if not confirmed(answer):
-            out.write("План отменён оператором, приборы не тронуты.\n")
-            return _finish(result, plan_dir, DECLINED)
+            if registration:
+                result.shutdown = session.close("declined", emergency=False)
+            out.write("План отменён оператором.\n")
+            return _finish(result, plan_dir, DECLINED, registration)
 
-    ctx = StepContext(session, registry, plan, recorder, sleep, out)
     log = CommandLog(plan_dir)
     done = 0
     current: Optional[StepResult] = None
     status = SUCCESS
     try:
-        _open_devices(ctx)
+        if registration:
+            with ctx.stage("confirm_generator_branch"):
+                registration.check_reviewed_branch(registry, session.get_generator().status())
+            registration.save("RUNNING")
+        with ctx.stage("open_devices"):
+            _open_devices(ctx)
         for step, step_result in zip(plan.steps, result.steps):
             current = step_result
             step_result.started_at = now_iso()
             log.write(step, "start", monotonic())
             values = registry.resolved(step)
-            step_result.measurements = HANDLERS[(step.device_id, step.operation)](ctx, step, values)
+            with ctx.stage(step.step_id):
+                step_result.measurements = HANDLERS[(step.device_id, step.operation)](
+                    ctx, step, values
+                )
             step_result.status = DONE
             step_result.finished_at = now_iso()
+            if registration:
+                registration.save("RUNNING")
             log.write(step, "end", monotonic(), status=ctx.take_status())
             done += 1
             current = None
     except KeyboardInterrupt:
         _fail(result, current, log, plan, "interrupted by the operator (Ctrl+C)")
-        result.shutdown = session.close("Ctrl+C", emergency=True)
+        with ctx.stage("emergency_shutdown"):
+            result.shutdown = session.close("Ctrl+C", emergency=True)
         result.windows, result.full_frame = ctx.recorder.finish(), ctx.recorder.full_frame
         _captures(result, plan_dir)
-        _finish(result, plan_dir, PARTIAL if done else FAILED)
+        _finish(result, plan_dir, PARTIAL if done else FAILED, registration)
         raise
     except Exception as exc:
         reason = f"{type(exc).__name__}: {exc}"
         _fail(result, current, log, plan, reason)
-        result.shutdown = session.close(f"error: {reason}", emergency=True)
+        with ctx.stage("emergency_shutdown"):
+            result.shutdown = session.close(f"error: {reason}", emergency=True)
         status = PARTIAL if done else FAILED
     else:
         if close_after:
-            result.shutdown = session.close("end of run", emergency=False)
+            with ctx.stage("close_devices"):
+                result.shutdown = session.close("end of run", emergency=False)
     result.windows, result.full_frame = ctx.recorder.finish(), ctx.recorder.full_frame
     _captures(result, plan_dir)
-    return _finish(result, plan_dir, status)
+    return _finish(result, plan_dir, status, registration)
 
 
 def _fail(

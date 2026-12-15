@@ -132,9 +132,10 @@ def ask(
     plan: Plan,
     read: Callable[[str], str],
     out: TextIO,
+    summary: Optional[str] = None,
 ) -> Optional[str]:
     """Show the summary and read the answer. None: the input ended (EOF), nobody answered."""
-    out.write(summarize(registry, plan) + "\n")
+    out.write((summary if summary is not None else summarize(registry, plan)) + "\n")
     out.flush()
     try:
         return read(f'Введите "{ANSWER}", чтобы начать (любой другой ответ отменит план): ')

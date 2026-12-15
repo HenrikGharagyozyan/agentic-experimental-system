@@ -15,8 +15,7 @@ anything that changes device state, result.json. The plan stays there for inspec
                                  (through OFF 60 s and 0.01 Vpp 30 s, every write checked by
                                  :SYST:ERR?), then CH1 OFF
 
-The uniform mask is only a "mask shown + frame taken" check, not the lab's registration
-pattern (that comes later, from the audit's description).
+    registration                 signed voltage sequence, five lab masks and 15 full frames
 """
 
 import json
@@ -28,6 +27,7 @@ import numpy as np
 from lab_executor import FORMAT_VERSION
 from lab_executor.limits import Registry
 from lab_executor.plan import PLAN_FILE, PLAN_FORMAT
+from lab_executor.registration import FRAMES_PER_MASK, MASK_ZONES, registration_mask
 from lab_executor.result import now_iso
 
 CHECKS_DIR = "checks"
@@ -60,7 +60,7 @@ STEPS: dict[str, list[dict[str, Any]]] = {
         _step("lab_generator", "output_off", dwell=(0.0, "s")),
     ],
 }
-CHECKS = tuple(STEPS)
+CHECKS = (*STEPS, "registration")
 
 
 def _uniform_mask(registry: Registry) -> "np.ndarray[Any, Any]":
@@ -69,14 +69,47 @@ def _uniform_mask(registry: Registry) -> "np.ndarray[Any, Any]":
     return np.zeros((rows, columns), dtype=np.uint8)
 
 
-def write_check_plan(what: str, registry: Registry, state_dir: Path) -> Path:
+def _registration_steps(folder: Path, vpp: float, return_vpp: float) -> list[dict[str, Any]]:
+    (folder / "masks").mkdir()
+    steps = [
+        _step("lab_laser", "read_status"),
+        {
+            **_step("lab_generator", "go_to_voltage", amplitude=(vpp, "Vpp")),
+            "step_id": "reach_target",
+        },
+        {**_step("lab_generator", "read_status"), "step_id": "after_target"},
+    ]
+    for name in MASK_ZONES:
+        ref = f"masks/{name}.npy"
+        np.save(folder / ref, registration_mask(name), allow_pickle=False)
+        steps.append(
+            {**_step("lab_slm", "show_mask", arrays={"mask": ref}), "step_id": f"show_{name}"}
+        )
+        for i in range(FRAMES_PER_MASK):
+            steps.append({**_step("lab_camera", "capture"), "step_id": f"capture_{name}_{i+1}"})
+    steps.append(
+        {
+            **_step("lab_generator", "go_to_voltage", amplitude=(return_vpp, "Vpp")),
+            "step_id": "return_voltage",
+        }
+    )
+    steps.append({**_step("lab_generator", "read_status"), "step_id": "after_return"})
+    return steps
+
+
+def write_check_plan(
+    what: str, registry: Registry, state_dir: Path, vpp: float = 15.0, return_vpp: float = 0.5
+) -> Path:
     """Write the plan folder of one check and return it (a new folder every time)."""
-    if what not in STEPS:
+    if what not in CHECKS:
         raise ValueError(f"unknown check {what!r}: one of {', '.join(CHECKS)}")
     stamp = now_iso()[:19].replace("-", "").replace(":", "").replace("T", "-")
     folder = _new_folder(state_dir / CHECKS_DIR, f"{stamp}-{what}")
     steps = []
-    for index, step in enumerate(STEPS[what]):
+    sequence = (
+        _registration_steps(folder, vpp, return_vpp) if what == "registration" else STEPS[what]
+    )
+    for index, step in enumerate(sequence):
         steps.append({"index": index, "step_id": f"{what}_{index}", **json.loads(json.dumps(step))})
     if any(s["arrays"].get("mask") == MASK_FILE for s in steps):
         (folder / "masks").mkdir()
