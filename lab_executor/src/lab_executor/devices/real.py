@@ -248,10 +248,18 @@ class RealCamera:
         "acquisition_start_trigger", "frame_start_trigger",
         "line_start_trigger", "exposure_end_trigger",
     )
-    TIMEOUT_MS = 2000
 
     def __init__(self, driver: dict[str, Any]) -> None:
         self.driver = driver
+        if driver["acquisition_mode"] != "free_run":
+            raise DriverError(f"unsupported camera acquisition_mode: {driver['acquisition_mode']!r}")
+        self.timeout_ms = _integer(driver["image_timeout_ms"], "image_timeout_ms")
+        self.preflight_frames = _integer(driver["preflight_frames"], "preflight_frames")
+        self.discard_frames = _integer(
+            driver["post_mask_discard_frames"], "post_mask_discard_frames"
+        )
+        if min(self.timeout_ms, self.preflight_frames, self.discard_frames) <= 0:
+            raise DriverError("camera timeout, preflight and discard counts must be positive")
         self.dev: Any = None
         self.serial = "not exposed"
         self.shape = (0, 0)
@@ -355,15 +363,16 @@ class RealCamera:
         if not self.armed:
             self.configuring = True  # even a setter that raises can already have applied
             self._set(self.dev, "acquire", False)
-            self._set(self.dev, "image_timeout", self.TIMEOUT_MS)
+            self._set(self.dev, "image_timeout", self.timeout_ms)
             for module, _ in self.triggers.values():
                 self._set(module, "enabled", False)
             self._set(self.dev, "acquire", True)
-            self._read()
-            self._read()
+            for _ in range(self.preflight_frames):
+                self._read()
             self.armed = True
         if after_mask:
-            self._read()
+            for _ in range(self.discard_frames):
+                self._read()
         raw, counter = self._read()
         image = np.frombuffer(raw, np.uint8).reshape(self.shape).copy()
         return Frame(image=image, counter=counter, t_mono=time.monotonic())
@@ -380,7 +389,7 @@ class RealCamera:
             except Exception:
                 after = "unavailable"
             raise DriverError(
-                f"camera sync read failed (timeout {self.TIMEOUT_MS} ms, counter "
+                f"camera sync read failed (timeout {self.timeout_ms} ms, counter "
                 f"{before} -> {after}, expected {expected} bytes): {exc}"
             ) from exc
         counter = _integer(dev.num_of_acquired_frames, "num_of_acquired_frames")
@@ -388,7 +397,7 @@ class RealCamera:
         if counter <= before or size != expected:
             raise DriverError(
                 f"camera sync read: counter {before} -> {counter}, {size} bytes, "
-                f"expected an advancing counter and {expected} bytes (timeout {self.TIMEOUT_MS} ms)"
+                f"expected an advancing counter and {expected} bytes (timeout {self.timeout_ms} ms)"
             )
         return raw, counter
 

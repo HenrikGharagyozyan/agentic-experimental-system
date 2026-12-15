@@ -57,7 +57,7 @@ class Run:
     ) -> dict[str, Any]:
         execute_plan(
             self.session,
-            load_registry(),
+            kwargs.pop("registry", None) or load_registry(),
             plan_dir,
             devices=devices,
             read=read,
@@ -135,6 +135,17 @@ def test_close_after_shuts_the_session_down(tmp_path: Path, plan_dir: PlanFactor
     assert result["shutdown"]["reason"] == "end of run"
     assert run.bench.calls("slm.")[-1] == "slm.close" and "camera.close" in run.bench.journal
     assert run.bench.ch1_on and "generator.outputs_off" not in run.bench.journal  # question 34
+
+
+def test_post_mask_wait_uses_camera_registry(
+    tmp_path: Path, plan_dir: PlanFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("lab_executor.runner.monotonic", lambda: 100.0)
+    registry = load_registry()
+    registry.devices["lab_camera"].driver["post_mask_settle_ms"] = 275
+    run = Run(tmp_path)
+    result = run(plan_dir(steps=_steps(2, 3)), registry=registry)
+    assert result["status"] == SUCCESS and run.sleeps == [0.275]
 
 
 def test_a_read_only_plan_leaves_the_generator_outputs(

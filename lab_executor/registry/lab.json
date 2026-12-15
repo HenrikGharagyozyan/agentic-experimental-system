@@ -28,7 +28,7 @@
         ]
       },
       {
-        "description": "Phase-only SLM (Meadowlark, Blink SDK, PCIe board 1). One SDK session per executor process, opened once, closed once; no needless re-initialisation, no parallel access; an SDK failure is recovered only by rebooting the PC ([answers] §2). The LUT is the manufacturer's hardware setting: the executor loads only the one file below when the SDK opens, and checks its hash first; it is never a parameter and never changed ([answers] §6).",
+        "description": "Phase-only SLM (Meadowlark, Blink SDK, PCIe board 1). One SDK session per executor session, opened once, closed once; no needless re-initialisation, no parallel access; an SDK failure is recovered only by rebooting the PC ([answers] §2). The LUT is the manufacturer's hardware setting: the executor loads only the one file below when the SDK opens, and checks its hash first; it is never a parameter and never changed ([answers] §6).",
         "device_id": "lab_slm",
         "driver": {
           "bit_depth": 8,
@@ -68,31 +68,27 @@
         ]
       },
       {
-        "description": "Mono camera (Alkeria Celera, alkusb3). Exposure, ROI, frame rate and gain are not set by our system: their limits are unknown ([audit] §2), the operator configures the camera and we only capture with a software trigger.",
+        "description": "Alkeria Celera (alkusb3), mono8. Opening selects the indexed camera and checks its serial number when exposed by the SDK. ROI, binning, shutter, frame rate and gain are operator settings.",
         "device_id": "lab_camera",
         "driver": {
-          "burst_length": 1,
+          "acquisition_mode": "free_run",
           "camera_index": 0,
-          "capture_attempts": 3,
-          "frame_timeout_s": 1.2,
-          "min_trigger_interval_ms": 38,
-          "poll_interval_ms": 1,
-          "rearm_pause_ms": 120,
-          "serial_number": "A0805E3B",
-          "trigger": "software",
-          "trigger_delay": 0,
-          "trigger_interval_margin_ms": 5
+          "image_timeout_ms": 2000,
+          "post_mask_discard_frames": 1,
+          "post_mask_settle_ms": 100,
+          "preflight_frames": 2,
+          "serial_number": "A0805E3B"
         },
         "kind": "camera",
         "operations": [
           {
-            "description": "Query serial number, ROI, acquisition state and frame counter; changes nothing.",
+            "description": "Read identity, acquisition, trigger states, ROI, shutter, frame rate and counter.",
             "name": "read_status",
             "parameters": [],
             "read_only": true
           },
           {
-            "description": "Capture one frame with the current SLM mask. Changes no camera setting, but it is part of a run on the bench, so it is not marked read-only and needs the operator's confirmation.",
+            "description": "Stop acquisition before configuring the timeout and disabling all available trigger modules. Arm free-run, validate the preflight frames, and use one synchronous read per frame. A timeout, stalled counter or incorrect byte count ends the run. After a mask write, wait and discard frames per the driver settings. On close, restore the opening trigger states, timeout and acquisition state.",
             "name": "capture",
             "parameters": [],
             "read_only": false

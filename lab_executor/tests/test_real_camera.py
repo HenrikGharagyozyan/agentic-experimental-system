@@ -80,7 +80,7 @@ class Celera:
         self.index = value
 
     def get_raw_data(self, sync: bool) -> bytes:
-        assert sync and self.acquire and self.image_timeout == 2000
+        assert sync and self.acquire
         assert not any(t.enabled for t in (
             self.acquisition_start_trigger, self.frame_start_trigger, self.exposure_end_trigger
         ))
@@ -157,6 +157,28 @@ def test_read_failure_stops_after_one_read(dev: Celera, failure: str, message: s
     camera.close()
     assert dev.events.count(("read", True)) == 1
     assert dev.events[-2:] == [("image_timeout", 700), ("close", False)]
+
+
+def test_capture_uses_registry_timeout_and_frame_counts(dev: Celera) -> None:
+    camera = RealCamera({
+        **DRIVER, "image_timeout_ms": 350, "preflight_frames": 1, "post_mask_discard_frames": 3,
+    })
+    camera.open()
+    camera.capture()
+    assert dev.image_timeout == 350 and dev.events.count(("read", True)) == 2
+    camera.capture(after_mask=True)
+    assert dev.events.count(("read", True)) == 6
+    dev.failure = "timeout"
+    with pytest.raises(DriverError, match="timeout 350 ms"):
+        camera.capture()
+    camera.close()
+    assert dev.image_timeout == 700
+
+
+def test_unsupported_mode_fails_before_open(dev: Celera) -> None:
+    with pytest.raises(DriverError, match="unsupported camera acquisition_mode"):
+        RealCamera({**DRIVER, "acquisition_mode": "software"})
+    assert not dev.events
 
 
 def test_interrupt_during_preflight_restores_running_camera(dev: Celera) -> None:

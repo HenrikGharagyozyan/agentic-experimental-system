@@ -62,7 +62,7 @@ devices:
     kind: slm
     description: >-
       Phase-only SLM (Meadowlark, Blink SDK, PCIe board 1). One SDK session per executor
-      process, opened once, closed once; no needless re-initialisation, no parallel
+      session, opened once, closed once; no needless re-initialisation, no parallel
       access; an SDK failure is recovered only by rebooting the PC ([answers] §2). The LUT
       is the manufacturer's hardware setting: the executor loads only the one file below
       when the SDK opens, and checks its hash first; it is never a parameter and never
@@ -86,8 +86,8 @@ devices:
       # compares Get_image_width / Get_image_height after opening
       width_px: 1920
       height_px: 1152
-      # [audit] §1.1: December write profile (no external pulses, software camera
-      # trigger): Write_image(wait_for_trigger=0, flip=0, refresh=0, 5000 ms),
+      # [audit] §1.1: write profile without external pulses:
+      # Write_image(wait_for_trigger=0, flip=0, refresh=0, 5000 ms),
       # ImageWriteComplete(5000 ms), 60 ms wait after the write completes
       wait_for_trigger: 0
       flip: 0
@@ -114,40 +114,29 @@ devices:
   - device_id: lab_camera
     kind: camera
     description: >-
-      Mono camera (Alkeria Celera, alkusb3). Exposure, ROI, frame rate and gain are not set
-      by our system: their limits are unknown ([audit] §2), the operator configures the
-      camera and we only capture with a software trigger.
+      Alkeria Celera (alkusb3), mono8. Opening selects the indexed camera and checks
+      its serial number when exposed by the SDK. ROI, binning, shutter, frame rate
+      and gain are operator settings.
     driver:
-      # [audit] §1.2: last confirmed serial number; whether index 0 is this camera today
-      # is unknown, so the executor compares serial_number after opening
-      serial_number: A0805E3B
-      # [audit] §2: December profiles use the software trigger; [audit2] §1: the lab's
-      # start_software_camera sets source software, delay 0 (native units), enabled, burst
-      # length 1 frame if the camera offers bursts, then acquire
-      trigger: software
-      trigger_delay: 0
-      burst_length: 1
-      # [audit] §1.2: the lab's scripts select the camera by index 0
       camera_index: 0
-      # [audit] §2: the working acquisition polls the buffer every 1 ms for up to 1.2 s and
-      # makes up to three attempts; between attempts acquisition OFF, 120 ms, ON, 120 ms
-      frame_timeout_s: 1.2
-      poll_interval_ms: 1
-      capture_attempts: 3
-      rearm_pause_ms: 120
-      # [audit] §2: triggers at least max(38 ms, 1/fps + 5 ms) apart
-      min_trigger_interval_ms: 38
-      trigger_interval_margin_ms: 5
+      serial_number: A0805E3B
+      acquisition_mode: free_run
+      image_timeout_ms: 2000
+      preflight_frames: 2
+      post_mask_settle_ms: 100
+      post_mask_discard_frames: 1
     operations:
       - name: read_status
-        description: "Query serial number, ROI, acquisition state and frame counter; changes nothing."
+        description: "Read identity, acquisition, trigger states, ROI, shutter, frame rate and counter."
         read_only: true
         parameters: []
       - name: capture
         description: >-
-          Capture one frame with the current SLM mask. Changes no camera setting, but it is
-          part of a run on the bench, so it is not marked read-only and needs the operator's
-          confirmation.
+          Stop acquisition before configuring the timeout and disabling all available
+          trigger modules. Arm free-run, validate the preflight frames, and use one
+          synchronous read per frame. A timeout, stalled counter or incorrect byte count
+          ends the run. After a mask write, wait and discard frames per the driver settings.
+          On close, restore the opening trigger states, timeout and acquisition state.
         parameters: []
 
   - device_id: lab_generator

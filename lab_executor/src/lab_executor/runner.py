@@ -138,7 +138,10 @@ def _capture(ctx: StepContext, step: Step, v: dict[str, Any]) -> list[Measuremen
     camera = ctx.session.get_camera()
     written = ctx.session.last_mask_write
     if written is not None:
-        wait(0.100 - (monotonic() - written), ctx.sleep)
+        settle_ms = ctx.registry.devices["lab_camera"].driver["post_mask_settle_ms"]
+        if type(settle_ms) is not int or settle_ms < 0:
+            raise ValueError("camera post_mask_settle_ms must be a nonnegative integer")
+        wait(settle_ms / 1000 - (monotonic() - written), ctx.sleep)
     frame = camera.capture(after_mask=written is not None)
     ctx.session.last_mask_write = None
     return ctx.recorder.add(step, frame)
