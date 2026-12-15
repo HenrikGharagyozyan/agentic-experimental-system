@@ -38,7 +38,7 @@ def test_export_is_canonical_json() -> None:
     data = json.loads(text)
     assert (data["format"], data["format_version"]) == (EXPORT_FORMAT, 1)
     assert data["registry"]["name"] == "lab"
-    assert data["registry"]["verified_by"] == "Nikita Marinin, 2026-12-15"
+    assert data["registry"]["verified_by"] == "Nikita Marinin, 2026-12-15 (max 15 Vpp)"
     laser = next(d for d in data["registry"]["devices"] if d["device_id"] == "lab_laser")
     assert laser["driver"]["line_ending"] == "\r\n"  # survives the JSON round trip
     assert export_sha256(text) == hashlib.sha256(COMMITTED.read_bytes()).hexdigest()

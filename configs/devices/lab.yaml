@@ -25,7 +25,7 @@
 name: lab
 simulation_only: false
 notice: "verified on the bench on 2026-12-15 by Nikita Marinin."
-verified_by: "Nikita Marinin, 2026-12-15"
+verified_by: "Nikita Marinin, 2026-12-15 (max 15 Vpp)"
 
 devices:
   - device_id: lab_laser
@@ -198,9 +198,9 @@ devices:
           it is lower, CH1 OFF 60 s -> 0.01 Vpp 30 s -> the amplitude -> wait dwell; if it
           is already there, nothing is sent and nothing is waited.
         parameters:
-          # [answers] §4: working range up to 12 Vpp; [audit] §1.3: with the output ON the
-          # lab's code accepts amplitudes from 0.1 Vpp, zero is CH1 OFF (output_off)
-          - {name: amplitude, kind: float, unit: Vpp, minimum: 0.1, maximum: 12.0}
+          # Raised to 15 Vpp by Nikita Marinin on 2026-12-15 for the transparent-cell test.
+          # [audit] §1.3: with CH1 on, the minimum command is 0.1 Vpp. Use output_off for OFF.
+          - {name: amplitude, kind: float, unit: Vpp, minimum: 0.1, maximum: 15.0}
           # [answers] §8: 7 kHz, fixed; no other frequency is used
           - {name: frequency, kind: float, unit: Hz, minimum: 7000.0, maximum: 7000.0, required: false, default: 7000.0}
           # [answers] §4: a 2 min wait is enough (default 120 s)

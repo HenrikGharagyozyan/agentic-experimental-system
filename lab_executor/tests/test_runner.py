@@ -223,7 +223,7 @@ def test_an_unreadable_plan_is_rejected_with_a_result(
 
 def test_one_bad_step_rejects_the_whole_plan(tmp_path: Path, plan_dir: PlanFactory) -> None:
     steps = example_steps()
-    steps[1]["parameters"]["amplitude"]["value"] = 12.5  # above 12 Vpp
+    steps[1]["parameters"]["amplitude"]["value"] = 15.5  # above 15 Vpp
     run = Run(tmp_path)
     result = run(plan_dir(steps=steps), read=_never)
     assert result["status"] == REJECTED

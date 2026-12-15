@@ -154,7 +154,7 @@
                 "default": null,
                 "description": "",
                 "kind": "float",
-                "maximum": 12.0,
+                "maximum": 15.0,
                 "minimum": 0.1,
                 "name": "amplitude",
                 "required": true,
@@ -193,7 +193,7 @@
     "name": "lab",
     "notice": "verified on the bench on 2026-12-15 by Nikita Marinin.",
     "simulation_only": false,
-    "verified_by": "Nikita Marinin, 2026-12-15"
+    "verified_by": "Nikita Marinin, 2026-12-15 (max 15 Vpp)"
   },
   "source": "configs/devices/lab.yaml"
 }

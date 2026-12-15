@@ -40,7 +40,7 @@ def _on(amplitude: float, frequency: float = 7000.0) -> FakeBench:
 
 
 def test_the_rule_comes_from_the_registry() -> None:
-    assert (RULE.min_vpp, RULE.max_vpp, RULE.min_hz, RULE.max_hz) == (0.1, 12.0, 7000.0, 7000.0)
+    assert (RULE.min_vpp, RULE.max_vpp, RULE.min_hz, RULE.max_hz) == (0.1, 15.0, 7000.0, 7000.0)
     assert (RULE.off_s, RULE.floor_vpp, RULE.floor_s) == (60.0, 0.01, 30.0)
     assert (RULE.tolerance_vpp, RULE.tolerance_hz) == (0.002, 1.0)
 
@@ -59,7 +59,7 @@ def test_upwards_the_voltage_is_set_directly() -> None:
 
 
 def test_downwards_through_off_and_the_floor() -> None:
-    bench = _on(5.0)
+    bench = _on(15.0)
     assert _go(bench, 3.0) == (DOWN, [60.0, 30.0, 120.0])
     assert bench.journal == [
         "generator.status",
@@ -86,9 +86,9 @@ def test_the_branch_comes_from_the_readback_not_from_memory() -> None:
 @pytest.mark.parametrize(
     ("bench", "message"),
     [
-        (_on(0.0), "amplitude 0.0 Vpp outside 0.1-12.0 Vpp"),
+        (_on(0.0), "amplitude 0.0 Vpp outside 0.1-15.0 Vpp"),
         (_on(0.01), "amplitude 0.01 Vpp outside"),  # a lowering left half-way
-        (_on(12.5), "amplitude 12.5 Vpp outside"),
+        (_on(15.01), "amplitude 15.01 Vpp outside"),
         (_on(3.0, frequency=20000.0), "frequency 20000.0 Hz, allowed 7000.0-7000.0 Hz"),
     ],
 )

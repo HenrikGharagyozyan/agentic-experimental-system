@@ -20,7 +20,7 @@ def test_summary_groups_the_example_plan() -> None:
     assert "SLM: показать масок: 1" in text and "Камера: снять кадров: 1" in text
     assert "Только чтение состояния: 1 (lab_laser)" in text
     assert "Выдержки по плану: до 4 мин 0 с" in text
-    assert "Реестр приборов проверил: Nikita Marinin, 2026-12-15" in text
+    assert "Реестр приборов проверил: Nikita Marinin, 2026-12-15 (max 15 Vpp)" in text
 
 
 def test_read_only_plans_need_no_confirmation(plan_dir: PlanFactory) -> None:

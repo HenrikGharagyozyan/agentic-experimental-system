@@ -25,7 +25,8 @@ def registry() -> Registry:
 
 
 def test_registry_export_loads(registry: Registry) -> None:
-    assert registry.name == "lab" and registry.verified_by == "Nikita Marinin, 2026-12-15"
+    assert registry.name == "lab"
+    assert registry.verified_by == "Nikita Marinin, 2026-12-15 (max 15 Vpp)"
     assert set(registry.devices) == {"lab_laser", "lab_slm", "lab_camera", "lab_generator"}
     canonical = DEFAULT_REGISTRY.read_text(encoding="utf-8").encode("utf-8")
     assert registry.sha256 == hashlib.sha256(canonical).hexdigest()
@@ -69,7 +70,7 @@ def _amplitude(value: Any, unit: Any = "Vpp") -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("position", "change", "message"),
     [
-        (1, _amplitude(12.01), "outside the allowed range [0.1, 12.0] Vpp (never clamped)"),
+        (1, _amplitude(15.01), "outside the allowed range [0.1, 15.0] Vpp (never clamped)"),
         (1, _amplitude(0.05), "outside the allowed range"),
         (1, _amplitude(6.0, "V"), "unit 'V' given, the registry requires 'Vpp'"),
         (1, _amplitude(True), "expected a number"),

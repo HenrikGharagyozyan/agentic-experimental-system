@@ -33,7 +33,7 @@ def test_lab_registry_is_verified_for_real_hardware(
     doc = lab_registry.document
     assert doc.name == "lab"
     assert not lab_registry.simulation_only
-    assert doc.verified_by == "Nikita Marinin, 2026-12-15"
+    assert doc.verified_by == "Nikita Marinin, 2026-12-15 (max 15 Vpp)"
     assert doc.notice == "verified on the bench on 2026-12-15 by Nikita Marinin."
     assert {d.device_id for d in lab_registry.list_devices()} == {
         "lab_laser",
@@ -61,8 +61,8 @@ def test_only_status_queries_are_read_only(lab_registry: YamlDeviceRegistry) -> 
     ("amplitude", "unit", "codes"),
     [
         (0.1, "Vpp", []),
-        (12.0, "Vpp", []),
-        (12.01, "Vpp", ["out_of_range"]),
+        (15.0, "Vpp", []),
+        (15.01, "Vpp", ["out_of_range"]),
         (0.0, "Vpp", ["out_of_range"]),  # zero is CH1 OFF: output_off
         (0.01, "Vpp", ["out_of_range"]),  # the lowering floor is the procedure's, not a command's
         (6.0, "V", ["wrong_unit"]),  # never converted

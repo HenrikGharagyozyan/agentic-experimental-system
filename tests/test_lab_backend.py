@@ -173,7 +173,7 @@ def test_the_export_must_match_lab_yaml(registry: YamlDeviceRegistry, tmp_path: 
     path = copy / "registry" / "lab.json"
     path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))  # git on Windows: still current
     assert current_export_sha256(registry, LAB_YAML, copy)
-    path.write_text(path.read_text("utf-8").replace('"maximum": 12.0', '"maximum": 13.0'))
+    path.write_text(path.read_text("utf-8").replace('"maximum": 15.0', '"maximum": 16.0'))
     with pytest.raises(LabExportStale, match="expsys lab-registry"):
         current_export_sha256(registry, LAB_YAML, copy)
 
@@ -221,7 +221,7 @@ def test_plan_folder_needs_every_referenced_array(tmp_path: Path, sha: str) -> N
     [
         (_cmd("procedures", "calibrate"), "only primitive commands"),
         (_cmd("lab_slm", "show_mask"), "needs a mask array"),
-        (_cmd("lab_generator", "go_to_voltage", amplitude=(12.5, "Vpp")), "safety validator"),
+        (_cmd("lab_generator", "go_to_voltage", amplitude=(15.5, "Vpp")), "safety validator"),
         (_cmd("lab_laser", "set_power", power=(1.5, "W")), "safety validator"),
     ],
 )

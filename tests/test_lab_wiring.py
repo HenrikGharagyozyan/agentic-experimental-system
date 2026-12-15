@@ -51,7 +51,7 @@ def test_a_stale_export_is_a_config_error(tmp_path: Path) -> None:
     executor = tmp_path / "executor"
     shutil.copytree(REPO / "lab_executor" / "registry", executor / "registry")
     path = executor / "registry" / "lab.json"
-    path.write_text(path.read_text("utf-8").replace('"maximum": 12.0', '"maximum": 13.0'))
+    path.write_text(path.read_text("utf-8").replace('"maximum": 15.0', '"maximum": 16.0'))
     with pytest.raises(ConfigError, match="expsys lab-registry"):
         lab_setup(Settings(_env_file=None, lab_executor_dir=executor))
 
