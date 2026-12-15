@@ -219,13 +219,36 @@ def test_frame_run_traces_setter_separately_from_readback(
     snapshot, = [e for e in trace if e["event"] == "opening_snapshot"]
     assert snapshot["acquire"] is False and snapshot["image_timeout"] == 700
     assert snapshot["triggers"]["acquisition_start_trigger"] is True
-    assert snapshot["acquisition_start_trigger_source"] == "external"
+    assert all(e.get("target") != "acquisition_start_trigger.source" for e in trace)
     runtime = next(e for e in trace if e["event"] == "runtime" and e["core"])
     assert (runtime["executable"], runtime["alkusb3"], runtime["core"], runtime["camera_dll"]) == (
         sys.executable, "sdk/__init__.py", "sdk/core.pyd", "loaded/CAlkUSB3-64.dll",
     )
     assert trace[-1]["target"] == "camera.close" and trace[-1]["event"] == "returned"
     assert dev.image_timeout == 700 and dev.acquisition_start_trigger.enabled
+
+
+def test_trace_preserves_frame_sdk_sequence(
+    tmp_path: Path, dev: Celera, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def sequence(traced: bool) -> list[tuple[str, str, dict[str, Any]]]:
+        camera = RealCamera(DRIVER)
+        operations = []
+        perform = camera.trace.operation
+
+        def record(action: str, target: str, fn: Any, **details: Any) -> Any:
+            operations.append((action, target, details))
+            return perform(action, target, fn, **details)
+
+        monkeypatch.setattr(camera.trace, "operation", record)
+        if traced:
+            camera.set_trace_dir(tmp_path)
+        camera.open()
+        camera.capture()
+        camera.close()
+        return operations
+
+    assert sequence(False) == sequence(True)
 
 
 def test_trace_records_preflight_counters_and_read_failure(

@@ -322,14 +322,6 @@ class RealCamera:
             color_coding=str(coding), image_size_x=self.shape[1], image_size_y=self.shape[0],
             image_timeout=self.original_timeout, triggers=trigger_states,
         )
-        if self.trace.path is not None and "acquisition_start_trigger" in self.triggers:
-            owner = "acquisition_start_trigger"
-            trigger, _ = self.triggers[owner]
-            try:
-                source = str(read(trigger, "source", owner).name)
-            except Exception:
-                source = "unavailable"  # Diagnostic only; the SDK error is already traced.
-            self.trace.snapshot["acquisition_start_trigger_source"] = source
         self.trace.event("opening_snapshot", **self.trace.snapshot)
         self.trace.runtime()
         print(
