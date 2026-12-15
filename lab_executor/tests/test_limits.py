@@ -27,7 +27,8 @@ def registry() -> Registry:
 def test_registry_export_loads(registry: Registry) -> None:
     assert registry.name == "lab" and registry.verified_by is None
     assert set(registry.devices) == {"lab_laser", "lab_slm", "lab_camera", "lab_generator"}
-    assert registry.sha256 == hashlib.sha256(DEFAULT_REGISTRY.read_bytes()).hexdigest()
+    canonical = DEFAULT_REGISTRY.read_text(encoding="utf-8").encode("utf-8")
+    assert registry.sha256 == hashlib.sha256(canonical).hexdigest()
     laser = registry.devices["lab_laser"]
     assert set(laser.operations) == {"read_status"} and laser.operations["read_status"].read_only
     assert registry.devices["lab_slm"].driver["lut_file"] == (
@@ -35,10 +36,12 @@ def test_registry_export_loads(registry: Registry) -> None:
     )
 
 
-def test_crlf_checkout_has_the_same_hash(tmp_path: Path, registry: Registry) -> None:
-    crlf = tmp_path / "lab.json"
-    crlf.write_bytes(DEFAULT_REGISTRY.read_bytes().replace(b"\n", b"\r\n"))
-    assert load_registry(crlf).sha256 == registry.sha256
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n"])
+def test_checkout_has_the_same_hash(tmp_path: Path, registry: Registry, newline: bytes) -> None:
+    export = tmp_path / "lab.json"
+    canonical = DEFAULT_REGISTRY.read_text(encoding="utf-8").encode("utf-8")
+    export.write_bytes(canonical.replace(b"\n", newline))
+    assert load_registry(export).sha256 == registry.sha256
 
 
 def test_example_plan_is_allowed(registry: Registry) -> None:
