@@ -1,4 +1,4 @@
-"""The lab Device Registry draft: only lab-confirmed facts, real devices still unverified."""
+"""Bench registry identity, verification and operation limits."""
 
 from pathlib import Path
 
@@ -27,13 +27,14 @@ def _codes(
     return [v.code for v in SafetyValidator(registry).validate(command).violations]
 
 
-def test_lab_registry_is_an_unverified_real_hardware_draft(
+def test_lab_registry_is_verified_for_real_hardware(
     lab_registry: YamlDeviceRegistry,
 ) -> None:
     doc = lab_registry.document
     assert doc.name == "lab"
     assert not lab_registry.simulation_only
-    assert doc.verified_by is None  # the executor refuses real devices until it is set
+    assert doc.verified_by == "Nikita Marinin, 2026-12-15"
+    assert doc.notice == "verified on the bench on 2026-12-15 by Nikita Marinin."
     assert {d.device_id for d in lab_registry.list_devices()} == {
         "lab_laser",
         "lab_slm",
@@ -43,7 +44,7 @@ def test_lab_registry_is_an_unverified_real_hardware_draft(
     assert lab_registry.get_device("procedures") is None  # primitives only on the lab backend
 
 
-def test_laser_is_read_only_in_the_draft(lab_registry: YamlDeviceRegistry) -> None:
+def test_laser_is_read_only(lab_registry: YamlDeviceRegistry) -> None:
     laser = lab_registry.get_device("lab_laser")
     assert laser is not None
     assert all(op.read_only for op in laser.operations)

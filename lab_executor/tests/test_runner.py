@@ -1,6 +1,7 @@
 """execute_plan: checks before devices, confirmation, steps in order, emergency shutdown."""
 
 import copy
+import dataclasses
 import io
 import json
 from pathlib import Path
@@ -233,7 +234,8 @@ def test_one_bad_step_rejects_the_whole_plan(tmp_path: Path, plan_dir: PlanFacto
 
 def test_real_devices_wait_for_a_verified_registry(tmp_path: Path, plan_dir: PlanFactory) -> None:
     run = Run(tmp_path)
-    result = run(plan_dir(), read=_never, devices="real")
+    draft = dataclasses.replace(load_registry(), verified_by=None)
+    result = run(plan_dir(), read=_never, devices="real", registry=draft)
     assert result["status"] == REJECTED
     assert any("verified_by" in e for e in result["errors"])
     assert run.bench.journal == []
@@ -263,7 +265,9 @@ def test_a_draft_registry_allows_read_only_plans_on_real_devices(
     tmp_path: Path, plan_dir: PlanFactory
 ) -> None:
     run = Run(tmp_path)  # devices="real" with the fake bench behind it
-    result = run(plan_dir(steps=_steps(4), detectors=None), read=_never, devices="real")
+    draft = dataclasses.replace(load_registry(), verified_by=None)
+    result = run(plan_dir(steps=_steps(4), detectors=None), read=_never, devices="real",
+                 registry=draft)
     assert result["status"] == SUCCESS
     assert run.bench.journal == ["laser.open", "laser.status"]
 

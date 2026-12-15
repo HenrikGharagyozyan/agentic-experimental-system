@@ -191,9 +191,9 @@
       }
     ],
     "name": "lab",
-    "notice": "unverified draft - real devices disabled until verified_by is set",
+    "notice": "verified on the bench on 2026-12-15 by Nikita Marinin.",
     "simulation_only": false,
-    "verified_by": null
+    "verified_by": "Nikita Marinin, 2026-12-15"
   },
   "source": "configs/devices/lab.yaml"
 }

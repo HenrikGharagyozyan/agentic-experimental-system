@@ -149,14 +149,16 @@ def test_an_unreadable_registry_is_one_failed_line(tmp_path: Path, vendors: Vend
 
 
 def test_the_command_prints_a_table_and_sets_the_exit_code(
-    tmp_path: Path, vendors: Vendors
+    tmp_path: Path, vendors: Vendors, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     out = io.StringIO()
+    draft = _registry(tmp_path, verified_by="")
+    monkeypatch.setattr(cli, "load_registry", lambda path: draft)
     code = cli.main(["doctor", "--state-dir", str(tmp_path / "state")], out=out)
     text = out.getvalue()
     assert "приборы не открываются" in text
     assert "  ok    import pyvisa" in text
-    assert "FAIL  реестр проверен (verified_by)" in text  # the committed registry is a draft
+    assert "FAIL  реестр проверен (verified_by)" in text
     assert code == cli.EXIT_DOCTOR_FAILED
     assert not (tmp_path / "state").exists() or not any((tmp_path / "state").iterdir())
 

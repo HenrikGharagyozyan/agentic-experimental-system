@@ -25,7 +25,7 @@ def registry() -> Registry:
 
 
 def test_registry_export_loads(registry: Registry) -> None:
-    assert registry.name == "lab" and registry.verified_by is None
+    assert registry.name == "lab" and registry.verified_by == "Nikita Marinin, 2026-12-15"
     assert set(registry.devices) == {"lab_laser", "lab_slm", "lab_camera", "lab_generator"}
     canonical = DEFAULT_REGISTRY.read_text(encoding="utf-8").encode("utf-8")
     assert registry.sha256 == hashlib.sha256(canonical).hexdigest()
