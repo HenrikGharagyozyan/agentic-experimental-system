@@ -78,7 +78,7 @@ class FakeCamera:
         self.bench.call("camera.status")
         return {"serial_number": "FAKE", "frames": self.bench.frames}
 
-    def capture(self) -> Frame:
+    def capture(self, *, after_mask: bool = False) -> Frame:
         self.bench.call("camera.capture")
         self.bench.frames += 1
         rows, cols = self.bench.camera_shape

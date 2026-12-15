@@ -46,11 +46,11 @@ class Camera(Protocol):
 
     def status(self) -> Status: ...
 
-    def capture(self) -> Frame:
-        """Software-trigger one new frame (bounded wait, a few attempts)."""
+    def capture(self, *, after_mask: bool = False) -> Frame:
+        """Read a fresh frame, discarding one first after a settled mask write."""
 
     def close(self) -> None:
-        """Stop acquisition and release the camera."""
+        """Restore the opening state and release the camera."""
 
 
 class Generator(Protocol):
