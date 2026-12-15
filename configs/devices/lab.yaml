@@ -143,8 +143,8 @@ devices:
     kind: generator
     description: >-
       Function generator driving the liquid-crystal cell (RIGOL DG812, CH1, sine, fixed
-      7 kHz). An amplifier x25 sits between the generator and the cell: 0-12 Vpp at the
-      generator is 0-300 V at the cell ([answers] §8); every command is in generator Vpp.
+      7 kHz). The generator maximum is 15 Vpp. Every command is in generator Vpp,
+      before the x25 amplifier that drives the cell ([answers] §8).
       OFF means the CH1 output is switched off, not 0.1 Vpp and not a disconnected cell
       ([answers] §4): output_off. The voltage changes only by go_to_voltage, which follows
       the lab's rule ([answers] §8): from OFF or upwards directly; downwards through CH1
