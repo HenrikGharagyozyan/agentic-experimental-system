@@ -1,0 +1,231 @@
+{
+  "format": "expsys.lab_plan",
+  "format_version": 1,
+  "run_id": "check-20261215-152933",
+  "batch_id": "registration",
+  "created_at": "2026-12-15T15:29:33.807+04:00",
+  "registry_sha256": "a5f4a89cb0b46a8f67c8fc7ff5c65f8955b19f31894d7dd3ede3bc119cb2b24e",
+  "detectors": null,
+  "steps": [
+    {
+      "index": 0,
+      "step_id": "registration_0",
+      "device_id": "lab_laser",
+      "operation": "read_status",
+      "parameters": {},
+      "arrays": {}
+    },
+    {
+      "index": 1,
+      "step_id": "reach_target",
+      "device_id": "lab_generator",
+      "operation": "go_to_voltage",
+      "parameters": {
+        "amplitude": {
+          "value": 15.0,
+          "unit": "Vpp"
+        }
+      },
+      "arrays": {}
+    },
+    {
+      "index": 2,
+      "step_id": "after_target",
+      "device_id": "lab_generator",
+      "operation": "read_status",
+      "parameters": {},
+      "arrays": {}
+    },
+    {
+      "index": 3,
+      "step_id": "show_flat",
+      "device_id": "lab_slm",
+      "operation": "show_mask",
+      "parameters": {},
+      "arrays": {
+        "mask": "masks/flat.npy"
+      }
+    },
+    {
+      "index": 4,
+      "step_id": "capture_flat_1",
+      "device_id": "lab_camera",
+      "operation": "capture",
+      "parameters": {},
+      "arrays": {}
+    },
+    {
+      "index": 5,
+      "step_id": "capture_flat_2",
+      "device_id": "lab_camera",
+      "operation": "capture",
+      "parameters": {},
+      "arrays": {}
+    },
+    {
+      "index": 6,
+      "step_id": "capture_flat_3",
+      "device_id": "lab_camera",
+      "operation": "capture",
+      "parameters": {},
+      "arrays": {}
+    },
+    {
+      "index": 7,
+      "step_id": "show_grid",
+      "device_id": "lab_slm",
+      "operation": "show_mask",
+      "parameters": {},
+      "arrays": {
+        "mask": "masks/grid.npy"
+      }
+    },
+    {
+      "index": 8,
+      "step_id": "capture_grid_1",
+      "device_id": "lab_camera",
+      "operation": "capture",
+      "parameters": {},
+      "arrays": {}
+    },
+    {
+      "index": 9,
+      "step_id": "capture_grid_2",
+      "device_id": "lab_camera",
+      "operation": "capture",
+      "parameters": {},
+      "arrays": {}
+    },
+    {
+      "index": 10,
+      "step_id": "capture_grid_3",
+      "device_id": "lab_camera",
+      "operation": "capture",
+      "parameters": {},
+      "arrays": {}
+    },
+    {
+      "index": 11,
+      "step_id": "show_zone_0",
+      "device_id": "lab_slm",
+      "operation": "show_mask",
+      "parameters": {},
+      "arrays": {
+        "mask": "masks/zone_0.npy"
+      }
+    },
+    {
+      "index": 12,
+      "step_id": "capture_zone_0_1",
+      "device_id": "lab_camera",
+      "operation": "capture",
+      "parameters": {},
+      "arrays": {}
+    },
+    {
+      "index": 13,
+      "step_id": "capture_zone_0_2",
+      "device_id": "lab_camera",
+      "operation": "capture",
+      "parameters": {},
+      "arrays": {}
+    },
+    {
+      "index": 14,
+      "step_id": "capture_zone_0_3",
+      "device_id": "lab_camera",
+      "operation": "capture",
+      "parameters": {},
+      "arrays": {}
+    },
+    {
+      "index": 15,
+      "step_id": "show_zone_3",
+      "device_id": "lab_slm",
+      "operation": "show_mask",
+      "parameters": {},
+      "arrays": {
+        "mask": "masks/zone_3.npy"
+      }
+    },
+    {
+      "index": 16,
+      "step_id": "capture_zone_3_1",
+      "device_id": "lab_camera",
+      "operation": "capture",
+      "parameters": {},
+      "arrays": {}
+    },
+    {
+      "index": 17,
+      "step_id": "capture_zone_3_2",
+      "device_id": "lab_camera",
+      "operation": "capture",
+      "parameters": {},
+      "arrays": {}
+    },
+    {
+      "index": 18,
+      "step_id": "capture_zone_3_3",
+      "device_id": "lab_camera",
+      "operation": "capture",
+      "parameters": {},
+      "arrays": {}
+    },
+    {
+      "index": 19,
+      "step_id": "show_zone_12",
+      "device_id": "lab_slm",
+      "operation": "show_mask",
+      "parameters": {},
+      "arrays": {
+        "mask": "masks/zone_12.npy"
+      }
+    },
+    {
+      "index": 20,
+      "step_id": "capture_zone_12_1",
+      "device_id": "lab_camera",
+      "operation": "capture",
+      "parameters": {},
+      "arrays": {}
+    },
+    {
+      "index": 21,
+      "step_id": "capture_zone_12_2",
+      "device_id": "lab_camera",
+      "operation": "capture",
+      "parameters": {},
+      "arrays": {}
+    },
+    {
+      "index": 22,
+      "step_id": "capture_zone_12_3",
+      "device_id": "lab_camera",
+      "operation": "capture",
+      "parameters": {},
+      "arrays": {}
+    },
+    {
+      "index": 23,
+      "step_id": "return_voltage",
+      "device_id": "lab_generator",
+      "operation": "go_to_voltage",
+      "parameters": {
+        "amplitude": {
+          "value": 0.5,
+          "unit": "Vpp"
+        }
+      },
+      "arrays": {}
+    },
+    {
+      "index": 24,
+      "step_id": "after_return",
+      "device_id": "lab_generator",
+      "operation": "read_status",
+      "parameters": {},
+      "arrays": {}
+    }
+  ]
+}

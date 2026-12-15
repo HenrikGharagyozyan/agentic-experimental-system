@@ -1,0 +1,249 @@
+{"event": "runtime", "t_mono_ns": 316731109000000, "executable": "C:\\ProgramData\\anaconda3\\envs\\myenv\\python.exe", "alkusb3": null, "core": null, "camera_dll": null, "dll_lookup_error": null}
+{"event": "before", "t_mono_ns": 316731109000000, "action": "import", "target": "alkusb3"}
+{"event": "returned", "t_mono_ns": 316731125000000, "action": "import", "target": "alkusb3", "result": {"type": "module"}}
+{"event": "before", "t_mono_ns": 316731125000000, "action": "call", "target": "alkusb3.celera_camera"}
+{"event": "returned", "t_mono_ns": 316732218000000, "action": "call", "target": "alkusb3.celera_camera", "result": {"type": "celera_camera"}}
+{"event": "runtime", "t_mono_ns": 316732218000000, "executable": "C:\\ProgramData\\anaconda3\\envs\\myenv\\python.exe", "alkusb3": "C:\\ProgramData\\anaconda3\\envs\\myenv\\lib\\site-packages\\alkusb3\\__init__.py", "core": "C:\\ProgramData\\anaconda3\\envs\\myenv\\lib\\site-packages\\alkusb3\\_core.cp39-win_amd64.pyd", "camera_dll": "C:\\ProgramData\\anaconda3\\envs\\myenv\\lib\\site-packages\\alkusb3\\CAlkUSB3-64.dll", "dll_lookup_error": null}
+{"event": "before", "t_mono_ns": 316732218000000, "action": "write", "target": "camera.camera", "value": 0}
+{"event": "returned", "t_mono_ns": 316732375000000, "action": "write", "target": "camera.camera", "result": null}
+{"event": "before", "t_mono_ns": 316732375000000, "action": "read", "target": "camera.serial_number"}
+{"event": "returned", "t_mono_ns": 316732375000000, "action": "read", "target": "camera.serial_number", "result": "A0805E3B"}
+{"event": "before", "t_mono_ns": 316732375000000, "action": "read", "target": "camera.acquire"}
+{"event": "returned", "t_mono_ns": 316732375000000, "action": "read", "target": "camera.acquire", "result": false}
+{"event": "before", "t_mono_ns": 316732375000000, "action": "read", "target": "camera.image_timeout"}
+{"event": "returned", "t_mono_ns": 316732375000000, "action": "read", "target": "camera.image_timeout", "result": 10000}
+{"event": "before", "t_mono_ns": 316732375000000, "action": "read", "target": "camera.image_size_y"}
+{"event": "returned", "t_mono_ns": 316732375000000, "action": "read", "target": "camera.image_size_y", "result": 3000}
+{"event": "before", "t_mono_ns": 316732375000000, "action": "read", "target": "camera.image_size_x"}
+{"event": "returned", "t_mono_ns": 316732375000000, "action": "read", "target": "camera.image_size_x", "result": 4104}
+{"event": "before", "t_mono_ns": 316732375000000, "action": "read", "target": "camera.color_coding"}
+{"event": "returned", "t_mono_ns": 316732375000000, "action": "read", "target": "camera.color_coding", "result": {"type": "color_coding"}}
+{"event": "before", "t_mono_ns": 316732375000000, "action": "read", "target": "camera.acquisition_start_trigger"}
+{"event": "returned", "t_mono_ns": 316732375000000, "action": "read", "target": "camera.acquisition_start_trigger", "result": {"type": "trigger_control_interface"}}
+{"event": "before", "t_mono_ns": 316732375000000, "action": "read", "target": "acquisition_start_trigger.available"}
+{"event": "returned", "t_mono_ns": 316732375000000, "action": "read", "target": "acquisition_start_trigger.available", "result": true}
+{"event": "before", "t_mono_ns": 316732375000000, "action": "read", "target": "acquisition_start_trigger.enabled"}
+{"event": "returned", "t_mono_ns": 316732375000000, "action": "read", "target": "acquisition_start_trigger.enabled", "result": false}
+{"event": "before", "t_mono_ns": 316732375000000, "action": "read", "target": "camera.frame_start_trigger"}
+{"event": "returned", "t_mono_ns": 316732375000000, "action": "read", "target": "camera.frame_start_trigger", "result": {"type": "trigger_control_interface"}}
+{"event": "before", "t_mono_ns": 316732375000000, "action": "read", "target": "frame_start_trigger.available"}
+{"event": "returned", "t_mono_ns": 316732375000000, "action": "read", "target": "frame_start_trigger.available", "result": true}
+{"event": "before", "t_mono_ns": 316732375000000, "action": "read", "target": "frame_start_trigger.enabled"}
+{"event": "returned", "t_mono_ns": 316732375000000, "action": "read", "target": "frame_start_trigger.enabled", "result": false}
+{"event": "before", "t_mono_ns": 316732375000000, "action": "read", "target": "camera.line_start_trigger"}
+{"event": "returned", "t_mono_ns": 316732375000000, "action": "read", "target": "camera.line_start_trigger", "result": {"type": "trigger_control_interface"}}
+{"event": "before", "t_mono_ns": 316732375000000, "action": "read", "target": "line_start_trigger.available"}
+{"event": "returned", "t_mono_ns": 316732375000000, "action": "read", "target": "line_start_trigger.available", "result": false}
+{"event": "before", "t_mono_ns": 316732375000000, "action": "read", "target": "camera.exposure_end_trigger"}
+{"event": "returned", "t_mono_ns": 316732375000000, "action": "read", "target": "camera.exposure_end_trigger", "result": {"type": "trigger_control_interface"}}
+{"event": "before", "t_mono_ns": 316732375000000, "action": "read", "target": "exposure_end_trigger.available"}
+{"event": "returned", "t_mono_ns": 316732375000000, "action": "read", "target": "exposure_end_trigger.available", "result": true}
+{"event": "before", "t_mono_ns": 316732375000000, "action": "read", "target": "exposure_end_trigger.enabled"}
+{"event": "returned", "t_mono_ns": 316732375000000, "action": "read", "target": "exposure_end_trigger.enabled", "result": false}
+{"event": "opening_snapshot", "t_mono_ns": 316732375000000, "serial": "A0805E3B", "camera_index": 0, "acquire": false, "color_coding": "Mono 8 bit", "image_size_x": 4104, "image_size_y": 3000, "image_timeout": 10000, "triggers": {"acquisition_start_trigger": false, "frame_start_trigger": false, "line_start_trigger": "unavailable", "exposure_end_trigger": false}}
+{"event": "runtime", "t_mono_ns": 316732375000000, "executable": "C:\\ProgramData\\anaconda3\\envs\\myenv\\python.exe", "alkusb3": "C:\\ProgramData\\anaconda3\\envs\\myenv\\lib\\site-packages\\alkusb3\\__init__.py", "core": "C:\\ProgramData\\anaconda3\\envs\\myenv\\lib\\site-packages\\alkusb3\\_core.cp39-win_amd64.pyd", "camera_dll": "C:\\ProgramData\\anaconda3\\envs\\myenv\\lib\\site-packages\\alkusb3\\CAlkUSB3-64.dll", "dll_lookup_error": null}
+{"event": "before", "t_mono_ns": 316732375000000, "action": "read", "target": "alkusb3.color_coding.mono8"}
+{"event": "returned", "t_mono_ns": 316732375000000, "action": "read", "target": "alkusb3.color_coding.mono8", "result": {"type": "color_coding"}}
+{"event": "stage", "t_mono_ns": 316860187000000, "name": "arming", "started_at": "2026-12-15T15:31:49.111+04:00"}
+{"event": "before", "t_mono_ns": 316860187000000, "action": "write", "target": "camera.acquire", "value": false}
+{"event": "returned", "t_mono_ns": 316860187000000, "action": "write", "target": "camera.acquire", "result": null}
+{"event": "before", "t_mono_ns": 316860187000000, "action": "read", "target": "camera.acquire"}
+{"event": "returned", "t_mono_ns": 316860187000000, "action": "read", "target": "camera.acquire", "result": false}
+{"event": "before", "t_mono_ns": 316860187000000, "action": "write", "target": "camera.image_timeout", "value": 2000}
+{"event": "returned", "t_mono_ns": 316860187000000, "action": "write", "target": "camera.image_timeout", "result": null}
+{"event": "before", "t_mono_ns": 316860187000000, "action": "read", "target": "camera.image_timeout"}
+{"event": "returned", "t_mono_ns": 316860187000000, "action": "read", "target": "camera.image_timeout", "result": 2000}
+{"event": "before", "t_mono_ns": 316860187000000, "action": "write", "target": "acquisition_start_trigger.enabled", "value": false}
+{"event": "returned", "t_mono_ns": 316860187000000, "action": "write", "target": "acquisition_start_trigger.enabled", "result": null}
+{"event": "before", "t_mono_ns": 316860187000000, "action": "read", "target": "acquisition_start_trigger.enabled"}
+{"event": "returned", "t_mono_ns": 316860187000000, "action": "read", "target": "acquisition_start_trigger.enabled", "result": false}
+{"event": "before", "t_mono_ns": 316860187000000, "action": "write", "target": "frame_start_trigger.enabled", "value": false}
+{"event": "returned", "t_mono_ns": 316860187000000, "action": "write", "target": "frame_start_trigger.enabled", "result": null}
+{"event": "before", "t_mono_ns": 316860187000000, "action": "read", "target": "frame_start_trigger.enabled"}
+{"event": "returned", "t_mono_ns": 316860187000000, "action": "read", "target": "frame_start_trigger.enabled", "result": false}
+{"event": "before", "t_mono_ns": 316860187000000, "action": "write", "target": "exposure_end_trigger.enabled", "value": false}
+{"event": "returned", "t_mono_ns": 316860203000000, "action": "write", "target": "exposure_end_trigger.enabled", "result": null}
+{"event": "before", "t_mono_ns": 316860203000000, "action": "read", "target": "exposure_end_trigger.enabled"}
+{"event": "returned", "t_mono_ns": 316860203000000, "action": "read", "target": "exposure_end_trigger.enabled", "result": false}
+{"event": "before", "t_mono_ns": 316860203000000, "action": "write", "target": "camera.acquire", "value": true}
+{"event": "returned", "t_mono_ns": 316860687000000, "action": "write", "target": "camera.acquire", "result": null}
+{"event": "before", "t_mono_ns": 316860687000000, "action": "read", "target": "camera.acquire"}
+{"event": "returned", "t_mono_ns": 316860687000000, "action": "read", "target": "camera.acquire", "result": true}
+{"event": "runtime", "t_mono_ns": 316860687000000, "executable": "C:\\ProgramData\\anaconda3\\envs\\myenv\\python.exe", "alkusb3": "C:\\ProgramData\\anaconda3\\envs\\myenv\\lib\\site-packages\\alkusb3\\__init__.py", "core": "C:\\ProgramData\\anaconda3\\envs\\myenv\\lib\\site-packages\\alkusb3\\_core.cp39-win_amd64.pyd", "camera_dll": "C:\\ProgramData\\anaconda3\\envs\\myenv\\lib\\site-packages\\alkusb3\\CAlkUSB3-64.dll", "dll_lookup_error": null}
+{"event": "stage", "t_mono_ns": 316860687000000, "name": "preflight", "index": 0, "started_at": "2026-12-15T15:31:49.606+04:00"}
+{"event": "before", "t_mono_ns": 316860687000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316860687000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 0}
+{"event": "before", "t_mono_ns": 316860687000000, "action": "call", "target": "camera.get_raw_data", "sync": true}
+{"event": "returned", "t_mono_ns": 316860734000000, "action": "call", "target": "camera.get_raw_data", "result": {"bytes": 12312000}}
+{"event": "before", "t_mono_ns": 316860734000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316860734000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 1}
+{"event": "stage", "t_mono_ns": 316860734000000, "name": "preflight", "index": 1, "started_at": "2026-12-15T15:31:49.649+04:00"}
+{"event": "before", "t_mono_ns": 316860734000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316860734000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 1}
+{"event": "before", "t_mono_ns": 316860734000000, "action": "call", "target": "camera.get_raw_data", "sync": true}
+{"event": "returned", "t_mono_ns": 316860750000000, "action": "call", "target": "camera.get_raw_data", "result": {"bytes": 12312000}}
+{"event": "before", "t_mono_ns": 316860750000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316860750000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 2}
+{"event": "stage", "t_mono_ns": 316860750000000, "name": "post_mask_discard", "index": 0, "started_at": "2026-12-15T15:31:49.673+04:00"}
+{"event": "before", "t_mono_ns": 316860750000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316860750000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 2}
+{"event": "before", "t_mono_ns": 316860750000000, "action": "call", "target": "camera.get_raw_data", "sync": true}
+{"event": "returned", "t_mono_ns": 316860781000000, "action": "call", "target": "camera.get_raw_data", "result": {"bytes": 12312000}}
+{"event": "before", "t_mono_ns": 316860781000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316860781000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 3}
+{"event": "stage", "t_mono_ns": 316860781000000, "name": "capture", "started_at": "2026-12-15T15:31:49.697+04:00"}
+{"event": "before", "t_mono_ns": 316860781000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316860781000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 3}
+{"event": "before", "t_mono_ns": 316860781000000, "action": "call", "target": "camera.get_raw_data", "sync": true}
+{"event": "returned", "t_mono_ns": 316860796000000, "action": "call", "target": "camera.get_raw_data", "result": {"bytes": 12312000}}
+{"event": "before", "t_mono_ns": 316860812000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316860812000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 4}
+{"event": "stage", "t_mono_ns": 316861078000000, "name": "capture", "started_at": "2026-12-15T15:31:50.001+04:00"}
+{"event": "before", "t_mono_ns": 316861078000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316861078000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 15}
+{"event": "before", "t_mono_ns": 316861078000000, "action": "call", "target": "camera.get_raw_data", "sync": true}
+{"event": "returned", "t_mono_ns": 316861093000000, "action": "call", "target": "camera.get_raw_data", "result": {"bytes": 12312000}}
+{"event": "before", "t_mono_ns": 316861093000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316861093000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 16}
+{"event": "stage", "t_mono_ns": 316861359000000, "name": "capture", "started_at": "2026-12-15T15:31:50.279+04:00"}
+{"event": "before", "t_mono_ns": 316861359000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316861359000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 27}
+{"event": "before", "t_mono_ns": 316861359000000, "action": "call", "target": "camera.get_raw_data", "sync": true}
+{"event": "returned", "t_mono_ns": 316861390000000, "action": "call", "target": "camera.get_raw_data", "result": {"bytes": 12312000}}
+{"event": "before", "t_mono_ns": 316861390000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316861390000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 28}
+{"event": "stage", "t_mono_ns": 316861812000000, "name": "post_mask_discard", "index": 0, "started_at": "2026-12-15T15:31:50.731+04:00"}
+{"event": "before", "t_mono_ns": 316861812000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316861812000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 45}
+{"event": "before", "t_mono_ns": 316861812000000, "action": "call", "target": "camera.get_raw_data", "sync": true}
+{"event": "returned", "t_mono_ns": 316861828000000, "action": "call", "target": "camera.get_raw_data", "result": {"bytes": 12312000}}
+{"event": "before", "t_mono_ns": 316861828000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316861828000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 46}
+{"event": "stage", "t_mono_ns": 316861828000000, "name": "capture", "started_at": "2026-12-15T15:31:50.747+04:00"}
+{"event": "before", "t_mono_ns": 316861828000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316861828000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 46}
+{"event": "before", "t_mono_ns": 316861828000000, "action": "call", "target": "camera.get_raw_data", "sync": true}
+{"event": "returned", "t_mono_ns": 316861843000000, "action": "call", "target": "camera.get_raw_data", "result": {"bytes": 12312000}}
+{"event": "before", "t_mono_ns": 316861843000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316861843000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 47}
+{"event": "stage", "t_mono_ns": 316862140000000, "name": "capture", "started_at": "2026-12-15T15:31:51.059+04:00"}
+{"event": "before", "t_mono_ns": 316862140000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316862140000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 59}
+{"event": "before", "t_mono_ns": 316862140000000, "action": "call", "target": "camera.get_raw_data", "sync": true}
+{"event": "returned", "t_mono_ns": 316862171000000, "action": "call", "target": "camera.get_raw_data", "result": {"bytes": 12312000}}
+{"event": "before", "t_mono_ns": 316862171000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316862171000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 60}
+{"event": "stage", "t_mono_ns": 316862453000000, "name": "capture", "started_at": "2026-12-15T15:31:51.379+04:00"}
+{"event": "before", "t_mono_ns": 316862468000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316862468000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 72}
+{"event": "before", "t_mono_ns": 316862468000000, "action": "call", "target": "camera.get_raw_data", "sync": true}
+{"event": "returned", "t_mono_ns": 316862484000000, "action": "call", "target": "camera.get_raw_data", "result": {"bytes": 12312000}}
+{"event": "before", "t_mono_ns": 316862484000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316862484000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 73}
+{"event": "stage", "t_mono_ns": 316862937000000, "name": "post_mask_discard", "index": 0, "started_at": "2026-12-15T15:31:51.849+04:00"}
+{"event": "before", "t_mono_ns": 316862937000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316862937000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 91}
+{"event": "before", "t_mono_ns": 316862937000000, "action": "call", "target": "camera.get_raw_data", "sync": true}
+{"event": "returned", "t_mono_ns": 316862953000000, "action": "call", "target": "camera.get_raw_data", "result": {"bytes": 12312000}}
+{"event": "before", "t_mono_ns": 316862953000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316862953000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 92}
+{"event": "stage", "t_mono_ns": 316862953000000, "name": "capture", "started_at": "2026-12-15T15:31:51.868+04:00"}
+{"event": "before", "t_mono_ns": 316862953000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316862953000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 92}
+{"event": "before", "t_mono_ns": 316862953000000, "action": "call", "target": "camera.get_raw_data", "sync": true}
+{"event": "returned", "t_mono_ns": 316862968000000, "action": "call", "target": "camera.get_raw_data", "result": {"bytes": 12312000}}
+{"event": "before", "t_mono_ns": 316862968000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316862968000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 93}
+{"event": "stage", "t_mono_ns": 316863250000000, "name": "capture", "started_at": "2026-12-15T15:31:52.171+04:00"}
+{"event": "before", "t_mono_ns": 316863250000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316863250000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 104}
+{"event": "before", "t_mono_ns": 316863250000000, "action": "call", "target": "camera.get_raw_data", "sync": true}
+{"event": "returned", "t_mono_ns": 316863265000000, "action": "call", "target": "camera.get_raw_data", "result": {"bytes": 12312000}}
+{"event": "before", "t_mono_ns": 316863265000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316863265000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 105}
+{"event": "stage", "t_mono_ns": 316863546000000, "name": "capture", "started_at": "2026-12-15T15:31:52.463+04:00"}
+{"event": "before", "t_mono_ns": 316863546000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316863546000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 116}
+{"event": "before", "t_mono_ns": 316863546000000, "action": "call", "target": "camera.get_raw_data", "sync": true}
+{"event": "returned", "t_mono_ns": 316863562000000, "action": "call", "target": "camera.get_raw_data", "result": {"bytes": 12312000}}
+{"event": "before", "t_mono_ns": 316863562000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316863562000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 117}
+{"event": "stage", "t_mono_ns": 316864015000000, "name": "post_mask_discard", "index": 0, "started_at": "2026-12-15T15:31:52.933+04:00"}
+{"event": "before", "t_mono_ns": 316864015000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316864015000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 136}
+{"event": "before", "t_mono_ns": 316864015000000, "action": "call", "target": "camera.get_raw_data", "sync": true}
+{"event": "returned", "t_mono_ns": 316864046000000, "action": "call", "target": "camera.get_raw_data", "result": {"bytes": 12312000}}
+{"event": "before", "t_mono_ns": 316864046000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316864046000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 137}
+{"event": "stage", "t_mono_ns": 316864046000000, "name": "capture", "started_at": "2026-12-15T15:31:52.965+04:00"}
+{"event": "before", "t_mono_ns": 316864046000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316864046000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 137}
+{"event": "before", "t_mono_ns": 316864046000000, "action": "call", "target": "camera.get_raw_data", "sync": true}
+{"event": "returned", "t_mono_ns": 316864062000000, "action": "call", "target": "camera.get_raw_data", "result": {"bytes": 12312000}}
+{"event": "before", "t_mono_ns": 316864062000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316864062000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 138}
+{"event": "stage", "t_mono_ns": 316864375000000, "name": "capture", "started_at": "2026-12-15T15:31:53.297+04:00"}
+{"event": "before", "t_mono_ns": 316864375000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316864375000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 150}
+{"event": "before", "t_mono_ns": 316864375000000, "action": "call", "target": "camera.get_raw_data", "sync": true}
+{"event": "returned", "t_mono_ns": 316864390000000, "action": "call", "target": "camera.get_raw_data", "result": {"bytes": 12312000}}
+{"event": "before", "t_mono_ns": 316864390000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316864390000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 151}
+{"event": "stage", "t_mono_ns": 316864656000000, "name": "capture", "started_at": "2026-12-15T15:31:53.580+04:00"}
+{"event": "before", "t_mono_ns": 316864656000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316864656000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 162}
+{"event": "before", "t_mono_ns": 316864656000000, "action": "call", "target": "camera.get_raw_data", "sync": true}
+{"event": "returned", "t_mono_ns": 316864687000000, "action": "call", "target": "camera.get_raw_data", "result": {"bytes": 12312000}}
+{"event": "before", "t_mono_ns": 316864687000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316864687000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 163}
+{"event": "stage", "t_mono_ns": 316865109000000, "name": "post_mask_discard", "index": 0, "started_at": "2026-12-15T15:31:54.033+04:00"}
+{"event": "before", "t_mono_ns": 316865109000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316865109000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 181}
+{"event": "before", "t_mono_ns": 316865109000000, "action": "call", "target": "camera.get_raw_data", "sync": true}
+{"event": "returned", "t_mono_ns": 316865140000000, "action": "call", "target": "camera.get_raw_data", "result": {"bytes": 12312000}}
+{"event": "before", "t_mono_ns": 316865140000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316865140000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 182}
+{"event": "stage", "t_mono_ns": 316865140000000, "name": "capture", "started_at": "2026-12-15T15:31:54.064+04:00"}
+{"event": "before", "t_mono_ns": 316865140000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316865140000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 182}
+{"event": "before", "t_mono_ns": 316865140000000, "action": "call", "target": "camera.get_raw_data", "sync": true}
+{"event": "returned", "t_mono_ns": 316865171000000, "action": "call", "target": "camera.get_raw_data", "result": {"bytes": 12312000}}
+{"event": "before", "t_mono_ns": 316865171000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316865171000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 183}
+{"event": "stage", "t_mono_ns": 316865437000000, "name": "capture", "started_at": "2026-12-15T15:31:54.364+04:00"}
+{"event": "before", "t_mono_ns": 316865437000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316865437000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 194}
+{"event": "before", "t_mono_ns": 316865437000000, "action": "call", "target": "camera.get_raw_data", "sync": true}
+{"event": "returned", "t_mono_ns": 316865453000000, "action": "call", "target": "camera.get_raw_data", "result": {"bytes": 12312000}}
+{"event": "before", "t_mono_ns": 316865468000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316865468000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 195}
+{"event": "stage", "t_mono_ns": 316865765000000, "name": "capture", "started_at": "2026-12-15T15:31:54.689+04:00"}
+{"event": "before", "t_mono_ns": 316865765000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316865765000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 208}
+{"event": "before", "t_mono_ns": 316865765000000, "action": "call", "target": "camera.get_raw_data", "sync": true}
+{"event": "returned", "t_mono_ns": 316865796000000, "action": "call", "target": "camera.get_raw_data", "result": {"bytes": 12312000}}
+{"event": "before", "t_mono_ns": 316865796000000, "action": "read", "target": "camera.num_of_acquired_frames"}
+{"event": "returned", "t_mono_ns": 316865796000000, "action": "read", "target": "camera.num_of_acquired_frames", "result": 209}
+{"event": "stage", "t_mono_ns": 317076234000000, "name": "cleanup", "started_at": "2026-12-15T15:35:25.158+04:00"}
+{"event": "before", "t_mono_ns": 317076234000000, "action": "write", "target": "camera.acquire", "value": false}
+{"event": "returned", "t_mono_ns": 317076703000000, "action": "write", "target": "camera.acquire", "result": null}
+{"event": "before", "t_mono_ns": 317076703000000, "action": "read", "target": "camera.acquire"}
+{"event": "returned", "t_mono_ns": 317076703000000, "action": "read", "target": "camera.acquire", "result": false}
+{"event": "before", "t_mono_ns": 317076703000000, "action": "write", "target": "acquisition_start_trigger.enabled", "value": false}
+{"event": "returned", "t_mono_ns": 317076703000000, "action": "write", "target": "acquisition_start_trigger.enabled", "result": null}
+{"event": "before", "t_mono_ns": 317076703000000, "action": "read", "target": "acquisition_start_trigger.enabled"}
+{"event": "returned", "t_mono_ns": 317076703000000, "action": "read", "target": "acquisition_start_trigger.enabled", "result": false}
+{"event": "before", "t_mono_ns": 317076703000000, "action": "write", "target": "frame_start_trigger.enabled", "value": false}
+{"event": "returned", "t_mono_ns": 317076703000000, "action": "write", "target": "frame_start_trigger.enabled", "result": null}
+{"event": "before", "t_mono_ns": 317076703000000, "action": "read", "target": "frame_start_trigger.enabled"}
+{"event": "returned", "t_mono_ns": 317076703000000, "action": "read", "target": "frame_start_trigger.enabled", "result": false}
+{"event": "before", "t_mono_ns": 317076703000000, "action": "write", "target": "exposure_end_trigger.enabled", "value": false}
+{"event": "returned", "t_mono_ns": 317076703000000, "action": "write", "target": "exposure_end_trigger.enabled", "result": null}
+{"event": "before", "t_mono_ns": 317076703000000, "action": "read", "target": "exposure_end_trigger.enabled"}
+{"event": "returned", "t_mono_ns": 317076703000000, "action": "read", "target": "exposure_end_trigger.enabled", "result": false}
+{"event": "before", "t_mono_ns": 317076703000000, "action": "write", "target": "camera.image_timeout", "value": 10000}
+{"event": "returned", "t_mono_ns": 317076703000000, "action": "write", "target": "camera.image_timeout", "result": null}
+{"event": "before", "t_mono_ns": 317076703000000, "action": "read", "target": "camera.image_timeout"}
+{"event": "returned", "t_mono_ns": 317076703000000, "action": "read", "target": "camera.image_timeout", "result": 10000}
+{"event": "before", "t_mono_ns": 317076703000000, "action": "call", "target": "camera.close"}
+{"event": "returned", "t_mono_ns": 317076703000000, "action": "call", "target": "camera.close", "result": null}

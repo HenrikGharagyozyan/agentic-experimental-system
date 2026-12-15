@@ -1,0 +1,15 @@
+{"row": null, "index": 4, "step_id": "capture_flat_1", "counter": 4, "t_mono": 316860.812, "t_wall": "2026-12-15T15:31:49.736+04:00", "frame": "frames/full_000004.npy"}
+{"row": null, "index": 5, "step_id": "capture_flat_2", "counter": 16, "t_mono": 316861.093, "t_wall": "2026-12-15T15:31:50.026+04:00", "frame": "frames/full_000005.npy"}
+{"row": null, "index": 6, "step_id": "capture_flat_3", "counter": 28, "t_mono": 316861.39, "t_wall": "2026-12-15T15:31:50.318+04:00", "frame": "frames/full_000006.npy"}
+{"row": null, "index": 8, "step_id": "capture_grid_1", "counter": 47, "t_mono": 316861.859, "t_wall": "2026-12-15T15:31:50.783+04:00", "frame": "frames/full_000008.npy"}
+{"row": null, "index": 9, "step_id": "capture_grid_2", "counter": 60, "t_mono": 316862.171, "t_wall": "2026-12-15T15:31:51.099+04:00", "frame": "frames/full_000009.npy"}
+{"row": null, "index": 10, "step_id": "capture_grid_3", "counter": 73, "t_mono": 316862.484, "t_wall": "2026-12-15T15:31:51.416+04:00", "frame": "frames/full_000010.npy"}
+{"row": null, "index": 12, "step_id": "capture_zone_0_1", "counter": 93, "t_mono": 316862.968, "t_wall": "2026-12-15T15:31:51.903+04:00", "frame": "frames/full_000012.npy"}
+{"row": null, "index": 13, "step_id": "capture_zone_0_2", "counter": 105, "t_mono": 316863.265, "t_wall": "2026-12-15T15:31:52.196+04:00", "frame": "frames/full_000013.npy"}
+{"row": null, "index": 14, "step_id": "capture_zone_0_3", "counter": 117, "t_mono": 316863.562, "t_wall": "2026-12-15T15:31:52.490+04:00", "frame": "frames/full_000014.npy"}
+{"row": null, "index": 16, "step_id": "capture_zone_3_1", "counter": 138, "t_mono": 316864.078, "t_wall": "2026-12-15T15:31:53.002+04:00", "frame": "frames/full_000016.npy"}
+{"row": null, "index": 17, "step_id": "capture_zone_3_2", "counter": 151, "t_mono": 316864.39, "t_wall": "2026-12-15T15:31:53.319+04:00", "frame": "frames/full_000017.npy"}
+{"row": null, "index": 18, "step_id": "capture_zone_3_3", "counter": 163, "t_mono": 316864.687, "t_wall": "2026-12-15T15:31:53.615+04:00", "frame": "frames/full_000018.npy"}
+{"row": null, "index": 20, "step_id": "capture_zone_12_1", "counter": 183, "t_mono": 316865.171, "t_wall": "2026-12-15T15:31:54.099+04:00", "frame": "frames/full_000020.npy"}
+{"row": null, "index": 21, "step_id": "capture_zone_12_2", "counter": 195, "t_mono": 316865.468, "t_wall": "2026-12-15T15:31:54.392+04:00", "frame": "frames/full_000021.npy"}
+{"row": null, "index": 22, "step_id": "capture_zone_12_3", "counter": 209, "t_mono": 316865.812, "t_wall": "2026-12-15T15:31:54.734+04:00", "frame": "frames/full_000022.npy"}
