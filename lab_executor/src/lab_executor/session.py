@@ -111,6 +111,7 @@ class Session:
         self.closed = False
         self.slm: Optional[SlmThread] = None
         self.camera: Optional[Camera] = None
+        self.last_mask_write: Optional[float] = None
         self.generator: Optional[Generator] = None
         self.laser: Optional[Laser] = None
 

@@ -122,6 +122,7 @@ def _show_mask(ctx: StepContext, step: Step, v: dict[str, Any]) -> list[Measurem
     mask = np.ascontiguousarray(ctx.plan.array(step.arrays["mask"]))
     _check_mask(mask.dtype, mask.shape, slm.shape(), step.arrays["mask"])
     slm.show(mask)
+    ctx.session.last_mask_write = monotonic()
     return []
 
 
@@ -134,7 +135,13 @@ def _open_check(ctx: StepContext, step: Step, v: dict[str, Any]) -> list[Measure
 
 
 def _capture(ctx: StepContext, step: Step, v: dict[str, Any]) -> list[Measurement]:
-    return ctx.recorder.add(step, ctx.session.get_camera().capture())
+    camera = ctx.session.get_camera()
+    written = ctx.session.last_mask_write
+    if written is not None:
+        wait(0.100 - (monotonic() - written), ctx.sleep)
+    frame = camera.capture(after_mask=written is not None)
+    ctx.session.last_mask_write = None
+    return ctx.recorder.add(step, frame)
 
 
 def _read_status(device: Callable[[Session], Any]) -> Handler:

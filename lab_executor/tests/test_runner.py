@@ -83,7 +83,10 @@ def _steps(*indices: int) -> list[dict[str, Any]]:
 # --- the normal path ---------------------------------------------------------------------
 
 
-def test_example_plan_runs_in_order_and_records_data(tmp_path: Path, plan_dir: PlanFactory) -> None:
+def test_example_plan_runs_in_order_and_records_data(
+    tmp_path: Path, plan_dir: PlanFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("lab_executor.runner.monotonic", lambda: 100.0)
     run, folder = Run(tmp_path), plan_dir()
     result = run(folder)
     assert result["status"] == SUCCESS
@@ -102,7 +105,7 @@ def test_example_plan_runs_in_order_and_records_data(tmp_path: Path, plan_dir: P
         "camera.capture",
         "laser.status",
     ]
-    assert run.sleeps == [120.0, 120.0]
+    assert run.sleeps == [120.0, 120.0, 0.100]
     assert result["shutdown"] is None and not run.session.closed
     assert result["data"] == {
         "windows": "windows.npy",
