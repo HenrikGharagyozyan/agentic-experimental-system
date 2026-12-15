@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from lab_executor.devices.base import DeviceFactories, Frame, SdkFailure, Status
+from lab_executor.devices.camera_trace import CameraTrace
 from lab_executor.limits import Registry
 
 
@@ -250,6 +251,7 @@ class RealCamera:
     )
 
     def __init__(self, driver: dict[str, Any]) -> None:
+        self.trace = CameraTrace()
         self.driver = driver
         if driver["acquisition_mode"] != "free_run":
             raise DriverError(f"unsupported camera acquisition_mode: {driver['acquisition_mode']!r}")
@@ -269,12 +271,18 @@ class RealCamera:
         self.configuring = False
         self.armed = False
 
+    def set_trace_dir(self, directory: Path) -> None:
+        self.trace.bind(directory)
+
     def open(self) -> None:
-        sdk = _vendor("alkusb3")
-        dev = self.dev = sdk.celera_camera()
+        self.trace.snapshot = None
+        read = self.trace.read
+        sdk = self.trace.operation("import", "alkusb3", lambda: _vendor("alkusb3"))
+        dev = self.dev = self.trace.operation("call", "alkusb3.celera_camera", sdk.celera_camera)
+        self.trace.runtime()
         index = _integer(self.driver.get("camera_index", 0), "camera_index")
         try:
-            dev.camera = index
+            self.trace.write(dev, "camera", index)
         except Exception as exc:
             if "#119" in str(exc) and "slave device number mismatch" in str(exc).lower():
                 raise DriverError(
@@ -287,73 +295,89 @@ class RealCamera:
             self.serial = "not exposed"
             print(f"Camera index {index}: serial could not be checked (not exposed)", flush=True)
         else:
-            self.serial = str(dev.serial_number)
+            self.serial = str(read(dev, "serial_number"))
             print(f"Camera index {index}: serial {self.serial}", flush=True)
             if self.serial != self.driver["serial_number"]:
                 raise DriverError(
                     f"camera index {index} serial {self.serial!r}, "
                     f"expected {self.driver['serial_number']!r}"
                 )
-        self.original_acquire = bool(dev.acquire)
-        self.original_timeout = _integer(dev.image_timeout, "image_timeout")
+        self.original_acquire = bool(read(dev, "acquire"))
+        self.original_timeout = _integer(read(dev, "image_timeout"), "image_timeout")
         self.shape = (
-            _integer(dev.image_size_y, "image_size_y"),
-            _integer(dev.image_size_x, "image_size_x"),
+            _integer(read(dev, "image_size_y"), "image_size_y"),
+            _integer(read(dev, "image_size_x"), "image_size_x"),
         )
-        coding = dev.color_coding
+        coding = read(dev, "color_coding")
         trigger_states: Status = {}
         for name in self.TRIGGERS:
-            module = getattr(dev, name)
-            if module.available:
-                self.triggers[name] = (module, bool(module.enabled))
+            module = read(dev, name)
+            if read(module, "available", name):
+                self.triggers[name] = (module, bool(read(module, "enabled", name)))
                 trigger_states[name] = self.triggers[name][1]
             else:
                 trigger_states[name] = "unavailable"
+        self.trace.snapshot = dict(
+            serial=self.serial, camera_index=index, acquire=self.original_acquire,
+            color_coding=str(coding), image_size_x=self.shape[1], image_size_y=self.shape[0],
+            image_timeout=self.original_timeout, triggers=trigger_states,
+        )
+        if self.trace.path is not None and "acquisition_start_trigger" in self.triggers:
+            owner = "acquisition_start_trigger"
+            trigger, _ = self.triggers[owner]
+            try:
+                source = str(read(trigger, "source", owner).name)
+            except Exception:
+                source = "unavailable"  # Diagnostic only; the SDK error is already traced.
+            self.trace.snapshot["acquisition_start_trigger_source"] = source
+        self.trace.event("opening_snapshot", **self.trace.snapshot)
+        self.trace.runtime()
         print(
             f"Camera snapshot: acquire={self.original_acquire}, color_coding={coding}, "
             f"image_size_x={self.shape[1]}, image_size_y={self.shape[0]}, "
             f"image_timeout={self.original_timeout} ms, triggers={trigger_states}", flush=True,
         )
-        if coding != sdk.color_coding.mono8:
+        if coding != read(sdk.color_coding, "mono8", "alkusb3.color_coding"):
             raise DriverError(f"camera color_coding is {coding}, capture requires mono8")
         if min(self.shape) <= 0:
             raise DriverError(f"camera image dimensions are invalid: {self.shape}")
 
     def status(self) -> Status:
+        read = self.trace.read
         dev = self.dev
-        burst = bool(dev.acquisition_burst_available)
+        burst = bool(read(dev, "acquisition_burst_available"))
         status: Status = {
             "serial_number": self.serial,
-            "acquire": bool(dev.acquire),
-            "color_coding": str(dev.color_coding),
-            "image_timeout": _integer(dev.image_timeout, "image_timeout"),
-            "frames": _integer(dev.num_of_acquired_frames, "num_of_acquired_frames"),
+            "acquire": bool(read(dev, "acquire")),
+            "color_coding": str(read(dev, "color_coding")),
+            "image_timeout": _integer(read(dev, "image_timeout"), "image_timeout"),
+            "frames": _integer(read(dev, "num_of_acquired_frames"), "num_of_acquired_frames"),
             "burst_available": burst,
-            "roi_x": _integer(dev.image_start_x, "image_start_x"),
-            "roi_y": _integer(dev.image_start_y, "image_start_y"),
-            "roi_width": _integer(dev.image_size_x, "image_size_x"),
-            "roi_height": _integer(dev.image_size_y, "image_size_y"),
-            "shutter_ticks": _integer(dev.shutter, "shutter"),
-            "frame_rate_fps": float(dev.frame_rate),
+            "roi_x": _integer(read(dev, "image_start_x"), "image_start_x"),
+            "roi_y": _integer(read(dev, "image_start_y"), "image_start_y"),
+            "roi_width": _integer(read(dev, "image_size_x"), "image_size_x"),
+            "roi_height": _integer(read(dev, "image_size_y"), "image_size_y"),
+            "shutter_ticks": _integer(read(dev, "shutter"), "shutter"),
+            "frame_rate_fps": float(read(dev, "frame_rate")),
         }
         for name in self.TRIGGERS:
-            status[name] = (
-                bool(self.triggers[name][0].enabled) if name in self.triggers else "unavailable"
-            )
+            status[name] = "unavailable"
+            if name in self.triggers:
+                status[name] = bool(read(self.triggers[name][0], "enabled", name))
         if "acquisition_start_trigger" in self.triggers:
-            trigger, _ = self.triggers["acquisition_start_trigger"]
-            status["trigger_source"] = str(trigger.source.name)
-            status["trigger_enabled"] = bool(trigger.enabled)
-            if trigger.delay_available:
-                status["trigger_delay"] = _integer(trigger.delay, "trigger delay")
+            owner = "acquisition_start_trigger"
+            trigger, _ = self.triggers[owner]
+            status["trigger_source"] = str(read(trigger, "source", owner).name)
+            status["trigger_enabled"] = bool(read(trigger, "enabled", owner))
+            if read(trigger, "delay_available", owner):
+                status["trigger_delay"] = _integer(read(trigger, "delay", owner), "trigger delay")
         if burst:
-            status["burst_length"] = _integer(dev.acquisition_burst_length, "burst length")
+            status["burst_length"] = _integer(read(dev, "acquisition_burst_length"), "burst length")
         return status
 
-    @staticmethod
-    def _set(device: Any, name: str, value: Any) -> None:
-        setattr(device, name, value)
-        observed = getattr(device, name)
+    def _set(self, device: Any, name: str, value: Any, owner: str = "camera") -> None:
+        self.trace.write(device, name, value, owner)
+        observed = self.trace.read(device, name, owner)
         if observed != value:
             raise DriverError(f"camera {name} read {observed!r}, expected {value!r}")
 
@@ -361,38 +385,45 @@ class RealCamera:
         import numpy as np
 
         if not self.armed:
+            self.trace.event("stage", name="arming")
             self.configuring = True  # even a setter that raises can already have applied
             self._set(self.dev, "acquire", False)
             self._set(self.dev, "image_timeout", self.timeout_ms)
-            for module, _ in self.triggers.values():
-                self._set(module, "enabled", False)
+            for name, (module, _) in self.triggers.items():
+                self._set(module, "enabled", False, name)
             self._set(self.dev, "acquire", True)
-            for _ in range(self.preflight_frames):
+            self.trace.runtime()
+            for index in range(self.preflight_frames):
+                self.trace.event("stage", name="preflight", index=index)
                 self._read()
             self.armed = True
         if after_mask:
-            for _ in range(self.discard_frames):
+            for index in range(self.discard_frames):
+                self.trace.event("stage", name="post_mask_discard", index=index)
                 self._read()
+        self.trace.event("stage", name="capture")
         raw, counter = self._read()
         image = np.frombuffer(raw, np.uint8).reshape(self.shape).copy()
         return Frame(image=image, counter=counter, t_mono=time.monotonic())
 
     def _read(self) -> tuple[bytes, int]:
         dev = self.dev
-        before = _integer(dev.num_of_acquired_frames, "num_of_acquired_frames")
+        before = _integer(self.trace.read(dev, "num_of_acquired_frames"), "num_of_acquired_frames")
         expected = self.shape[0] * self.shape[1]
         try:
-            raw = dev.get_raw_data(sync=True)
+            raw = self.trace.operation(
+                "call", "camera.get_raw_data", lambda: dev.get_raw_data(sync=True), sync=True
+            )
         except Exception as exc:
             try:
-                after = str(dev.num_of_acquired_frames)
+                after = str(self.trace.read(dev, "num_of_acquired_frames"))
             except Exception:
                 after = "unavailable"
             raise DriverError(
                 f"camera sync read failed (timeout {self.timeout_ms} ms, counter "
                 f"{before} -> {after}, expected {expected} bytes): {exc}"
             ) from exc
-        counter = _integer(dev.num_of_acquired_frames, "num_of_acquired_frames")
+        counter = _integer(self.trace.read(dev, "num_of_acquired_frames"), "num_of_acquired_frames")
         size = 0 if raw is None else len(raw)
         if counter <= before or size != expected:
             raise DriverError(
@@ -405,11 +436,12 @@ class RealCamera:
         dev = self.dev
         if dev is None:
             return
+        self.trace.event("stage", name="cleanup")
         errors = []
 
-        def restore(target: Any, name: str, value: Any) -> bool:
+        def restore(target: Any, name: str, value: Any, owner: str = "camera") -> bool:
             try:
-                self._set(target, name, value)
+                self._set(target, name, value, owner)
                 return True
             except BaseException as exc:
                 errors.append(f"{name}={value}: {type(exc).__name__}: {exc}")
@@ -417,14 +449,14 @@ class RealCamera:
 
         try:
             if self.configuring and restore(dev, "acquire", False):
-                for module, enabled in self.triggers.values():
-                    restore(module, "enabled", enabled)
+                for name, (module, enabled) in self.triggers.items():
+                    restore(module, "enabled", enabled, name)
                 restore(dev, "image_timeout", self.original_timeout)
                 if self.original_acquire:
                     restore(dev, "acquire", True)
         finally:
             try:
-                dev.close()
+                self.trace.operation("call", "camera.close", dev.close)
             except BaseException as exc:
                 errors.append(f"close: {type(exc).__name__}: {exc}")
             finally:

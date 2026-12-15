@@ -9,6 +9,7 @@ Rules every implementation keeps:
 """
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable, Protocol, Union
 
 Status = dict[str, Union[bool, int, float, str]]
@@ -42,6 +43,9 @@ class Slm(Protocol):
 
 
 class Camera(Protocol):
+    def set_trace_dir(self, directory: Path) -> None:
+        """Route SDK diagnostics to the current plan folder."""
+
     def open(self) -> None: ...
 
     def status(self) -> Status: ...

@@ -177,11 +177,15 @@ class Session:
                 raise
         return self.slm
 
-    def get_camera(self) -> Camera:
+    def get_camera(self, run_dir: Optional[Path] = None) -> Camera:
         self._check_open()
         if self.camera is None:
             self.camera = self.factories.camera()  # kept even if open fails: close() is safe
+            if run_dir is not None:
+                self.camera.set_trace_dir(run_dir)
             self.camera.open()
+        elif run_dir is not None:
+            self.camera.set_trace_dir(run_dir)
         return self.camera
 
     def get_generator(self) -> Generator:

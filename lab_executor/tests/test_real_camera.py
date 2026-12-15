@@ -1,14 +1,22 @@
 """Exercise the indexed Celera protocol without loading a vendor SDK."""
 
+import io
+import json
 import sys
+from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
 import pytest
 
+from lab_executor.checks import write_check_plan
+from lab_executor.devices.fake import FakeBench
 from lab_executor.devices.real import DriverError, RealCamera
 from lab_executor.limits import load_registry
+from lab_executor.runner import execute_plan
+from lab_executor.session import Session
 
 DRIVER = dict(load_registry().devices["lab_camera"].driver)
 
@@ -157,6 +165,85 @@ def test_read_failure_stops_after_one_read(dev: Celera, failure: str, message: s
     camera.close()
     assert dev.events.count(("read", True)) == 1
     assert dev.events[-2:] == [("image_timeout", 700), ("close", False)]
+
+
+@pytest.mark.parametrize("failing_action", ["write", "read"])
+def test_frame_run_traces_setter_separately_from_readback(
+    tmp_path: Path, dev: Celera, monkeypatch: pytest.MonkeyPatch, failing_action: str
+) -> None:
+    registry = load_registry()
+    folder = write_check_plan("frame", registry, tmp_path)
+    trace_file = folder / "camera-sdk.jsonl"
+
+    def events() -> list[dict[str, Any]]:
+        return [json.loads(line) for line in trace_file.read_text("utf-8").splitlines()]
+
+    def fail_inside_sdk() -> None:
+        # The exact operation must be on disk before the SDK can raise or hang.
+        last = events()[-1]
+        assert (last["event"], last["action"], last["target"]) == (
+            "before", failing_action, "camera.acquire",
+        )
+        raise UserWarning("simulated SDK failure")
+
+    original_set = Celera.__setattr__
+
+    def set_value(device: Celera, name: str, value: Any) -> None:
+        if failing_action == "write" and name == "acquire" and value is True:
+            fail_inside_sdk()
+        original_set(device, name, value)
+
+    def get_value(device: Celera, name: str) -> Any:
+        value = object.__getattribute__(device, name)
+        if failing_action == "read" and name == "acquire" and value is True:
+            fail_inside_sdk()
+        return value
+
+    monkeypatch.setattr(Celera, "__setattr__", set_value)
+    monkeypatch.setattr(Celera, "__getattribute__", get_value)
+    monkeypatch.setattr(sys.modules["alkusb3"], "__file__", "sdk/__init__.py", raising=False)
+    monkeypatch.setitem(sys.modules, "alkusb3._core", SimpleNamespace(__file__="sdk/core.pyd"))
+    monkeypatch.setattr("lab_executor.devices.camera_trace._loaded_camera_dll",
+                        lambda: "loaded/CAlkUSB3-64.dll")
+    bench = FakeBench()
+    factories = replace(bench.factories(), camera=lambda: RealCamera(DRIVER))
+    out = io.StringIO()
+    session = Session(factories, tmp_path, out)
+    result = execute_plan(session, registry, folder, devices="real", read=lambda _: "yes",
+                          out=out, close_after=True)
+    assert result.status == "FAILED" and bench.journal == []
+    trace = events()
+    error, = [e for e in trace if e["event"] == "exception"]
+    assert (error["action"], error["target"]) == (failing_action, "camera.acquire")
+    assert error["exception_type"] == "UserWarning" and "fail_inside_sdk" in error["traceback"]
+    snapshot, = [e for e in trace if e["event"] == "opening_snapshot"]
+    assert snapshot["acquire"] is False and snapshot["image_timeout"] == 700
+    assert snapshot["triggers"]["acquisition_start_trigger"] is True
+    assert snapshot["acquisition_start_trigger_source"] == "external"
+    runtime = next(e for e in trace if e["event"] == "runtime" and e["core"])
+    assert (runtime["executable"], runtime["alkusb3"], runtime["core"], runtime["camera_dll"]) == (
+        sys.executable, "sdk/__init__.py", "sdk/core.pyd", "loaded/CAlkUSB3-64.dll",
+    )
+    assert trace[-1]["target"] == "camera.close" and trace[-1]["event"] == "returned"
+    assert dev.image_timeout == 700 and dev.acquisition_start_trigger.enabled
+
+
+def test_trace_records_preflight_counters_and_read_failure(
+    tmp_path: Path, dev: Celera
+) -> None:
+    camera = RealCamera(DRIVER)
+    camera.set_trace_dir(tmp_path)
+    camera.open()
+    dev.failure = "timeout"
+    with pytest.raises(DriverError, match="40 -> 40"):
+        camera.capture()
+    camera.close()
+    trace = [json.loads(line) for line in (tmp_path / "camera-sdk.jsonl").read_text().splitlines()]
+    counter_reads = [e for e in trace if e.get("target") == "camera.num_of_acquired_frames"]
+    assert [e["event"] for e in counter_reads] == ["before", "returned", "before", "returned"]
+    assert [e["result"] for e in counter_reads if e["event"] == "returned"] == [40, 40]
+    error, = [e for e in trace if e["event"] == "exception"]
+    assert error["target"] == "camera.get_raw_data" and error["exception_type"] == "TimeoutError"
 
 
 def test_capture_uses_registry_timeout_and_frame_counts(dev: Celera) -> None:

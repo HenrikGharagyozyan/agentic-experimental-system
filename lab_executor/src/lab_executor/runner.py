@@ -231,7 +231,7 @@ def _open_devices(ctx: StepContext) -> None:
     if "lab_generator" in used:
         session.get_generator()
     if "lab_camera" in used:
-        session.get_camera()
+        session.get_camera(ctx.plan.directory)
     if "lab_laser" in used:
         session.get_laser()
     if "lab_slm" in used:

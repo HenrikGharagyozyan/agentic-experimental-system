@@ -7,6 +7,7 @@ raises ``err`` when that method is called (any BaseException, KeyboardInterrupt 
 
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Optional
 
 import numpy as np
@@ -70,6 +71,9 @@ class FakeSlm:
 class FakeCamera:
     def __init__(self, bench: FakeBench) -> None:
         self.bench = bench
+
+    def set_trace_dir(self, directory: Path) -> None:
+        """The simulated camera makes no SDK calls."""
 
     def open(self) -> None:
         self.bench.call("camera.open")
